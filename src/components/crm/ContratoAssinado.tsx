@@ -16,7 +16,7 @@ type ContratoRow = { id: string; storage_path: string; nome_arquivo: string; tam
 
 const BUCKET = "crm-contratos";
 const ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
-const MAX_MB = 25;
+const MAX_MB = 50;
 
 interface Props {
   dealId: string;
