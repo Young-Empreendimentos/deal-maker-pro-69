@@ -122,6 +122,10 @@ export default function Dashboard() {
 
   const [deals,  setDeals]  = useState<Deal[]>([]);
   const [dashCounts, setDashCounts] = useState<{ perdas: number; atividades: Record<string, number> }>({ perdas: 0, atividades: {} });
+  // Funil HISTÓRICO do período: por etapa, quantos negócios ENTRARAM nela no período (inclui perdidos/vendidos).
+  // Vem da RPC crm_funil_periodo; o funil/KPI de hoje só contam quem está ativo na etapa AGORA.
+  const [funilPeriodo, setFunilPeriodo] = useState<Record<string, number>>({});
+  const [funilModo, setFunilModo] = useState<"agora" | "periodo">("agora");
   const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
   const [users,  setUsers]  = useState<UserOption[]>([]);
   const [emps,   setEmps]   = useState<Emp[]>([]);
@@ -225,7 +229,7 @@ export default function Dashboard() {
 
     (async () => {
       try {
-        const [dealsAtivos, vendas, counts] = await Promise.all([
+        const [dealsAtivos, vendas, counts, funil] = await Promise.all([
           // Ativos do período (filtro por created_at) — leve (~200)
           fetchAllPaged<Deal>((from, to) => {
             let q = crmDb.from("crm_deals").select("*")
@@ -252,12 +256,20 @@ export default function Dashboard() {
             p_users: (veTodosLeads && filterUsers.length > 0) ? filterUsers : null,
             p_emps: empScope,
           }).then((r: any) => (r.data as { perdas: number; atividades: Record<string, number> } | null)),
+          // Funil histórico do período: quantos ENTRARAM em cada etapa no período (inclui perdidos/vendidos).
+          (supabase as any).rpc("crm_funil_periodo", {
+            p_from: fromIso,
+            p_to: toIso,
+            p_users: (veTodosLeads && filterUsers.length > 0) ? filterUsers : null,
+            p_emps: empScope,
+          }).then((r: any) => (r.data as Record<string, number> | null) ?? {}),
         ]);
 
         if (seq !== fetchSeqRef.current) return; // resposta obsoleta
         setDeals(dealsAtivos);
         setVendasDeals(vendas);
         setDashCounts(counts ?? { perdas: 0, atividades: {} });
+        setFunilPeriodo((funil as Record<string, number>) ?? {});
         setLoading(false);
       } catch (err) {
         if (seq !== fetchSeqRef.current) return;
@@ -352,7 +364,7 @@ export default function Dashboard() {
   const statusData = useMemo(
     () => KANBAN_COLUMNS
       .filter((col) => (KPI_STAGES as readonly string[]).includes(col.value))
-      .map((col) => ({ name: col.label, value: filteredDeals.filter((d) => d.status === col.value).length })),
+      .map((col) => ({ name: col.label, status: col.value, value: filteredDeals.filter((d) => d.status === col.value).length })),
     [filteredDeals],
   );
 
@@ -392,15 +404,18 @@ export default function Dashboard() {
     () => {
       const stages = KANBAN_COLUMNS.map((col, i) => ({
         name: col.label,
-        value: filteredDeals.filter((d) => d.status === col.value).length,
+        // "agora" = quantos estão na etapa agora · "periodo" = quantos ENTRARAM na etapa no período (histórico).
+        value: funilModo === "periodo"
+          ? (funilPeriodo[col.value] ?? 0)
+          : filteredDeals.filter((d) => d.status === col.value).length,
         fill: FUNNEL_COLORS[i % FUNNEL_COLORS.length],
       }));
       // "Vendido" é estado final: não está em KANBAN_COLUMNS nem em `deals` (que só traz ativos);
-      // a contagem vem de `filteredVendas`.
+      // a contagem vem de `filteredVendas` (já é do período nos dois modos).
       stages.push({ name: "Vendido", value: filteredVendas.length, fill: "hsl(142 71% 45%)" });
       return stages.filter((d) => d.value > 0);
     },
-    [filteredDeals, filteredVendas],
+    [filteredDeals, filteredVendas, funilModo, funilPeriodo],
   );
 
   const qualData = useMemo(() => {
@@ -613,6 +628,12 @@ export default function Dashboard() {
               >
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground truncate">{s.name}</p>
                 <p className="text-3xl font-bold mt-1 tabular-nums">{s.value}</p>
+                <p
+                  className="text-[11px] text-muted-foreground mt-0.5 tabular-nums"
+                  title="Entraram nesta etapa no período (inclui os que depois foram perdidos ou vendidos). O número grande é quantos estão na etapa agora."
+                >
+                  {funilPeriodo[s.status] ?? 0} no período
+                </p>
               </button>
             );
           })}
@@ -741,7 +762,27 @@ export default function Dashboard() {
         {/* Charts ---------------------------------------------------------- */}
         <div className="grid md:grid-cols-2 gap-6">
           <Card className="border bg-card">
-            <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Funil de Vendas</CardTitle></CardHeader>
+            <CardHeader className="pb-2 flex-row items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-sm font-semibold">Funil de Vendas</CardTitle>
+              <div className="flex rounded-md border p-0.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => setFunilModo("agora")}
+                  title="Quantos negócios estão em cada etapa agora"
+                  className={cn("px-2 py-0.5 rounded-sm transition-colors", funilModo === "agora" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+                >
+                  Agora
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFunilModo("periodo")}
+                  title="Quantos negócios ENTRARAM em cada etapa no período — inclui os que depois foram perdidos ou vendidos"
+                  className={cn("px-2 py-0.5 rounded-sm transition-colors", funilModo === "periodo" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+                >
+                  No período
+                </button>
+              </div>
+            </CardHeader>
             <CardContent>
               {funnelData.length > 0 ? (
                 <ResponsiveContainer width="100%" height={300}>

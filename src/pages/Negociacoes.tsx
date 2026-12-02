@@ -6,13 +6,14 @@ import { AppLayout } from "@/components/crm/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, LayoutGrid, Table as TableIcon, Filter, X, ArrowUpDown, ChevronDown, ChevronRight, TrendingDown, Clock, AlertTriangle } from "lucide-react";
+import { Plus, LayoutGrid, Table as TableIcon, Filter, X, ArrowUpDown, ChevronDown, ChevronRight, TrendingDown, Clock, AlertTriangle, Upload } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { isTaskOverdue } from "@/lib/taskOverdue";
 import { fetchAllPaged } from "@/lib/supabasePagination";
 import { DealFormDialog } from "@/components/crm/DealFormDialog";
+import { ImportLeadsCsvDialog } from "@/components/crm/ImportLeadsCsvDialog";
 import { MultiSelectFilter } from "@/components/crm/MultiSelectFilter";
 import { DateRangeFilter, type DateRange } from "@/components/crm/DateRangeFilter";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
@@ -151,6 +152,7 @@ export default function Negociacoes() {
   const [deals, setDeals] = useState<Deal[]>([]);
   const [openStages, setOpenStages] = useState<Set<string>>(new Set());
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Estado persistido (filtros/visão) — restaurado ao voltar de uma negociação
@@ -524,6 +526,9 @@ export default function Negociacoes() {
     ...users.map((u) => ({ value: u.id, label: u.nome || u.email })),
   ];
   const empreendimentoOptions = empreendimentos.map((e) => ({ value: e.id, label: e.nome }));
+  // Nome do consultor / empreendimento por id — p/ mostrar na visão de lista (dados já carregados em memória)
+  const nomeConsultorPorId = new Map(users.map((u) => [u.id, u.nome || u.email]));
+  const nomeEmpreendimentoPorId = new Map(empreendimentos.map((e) => [e.id, e.nome]));
   const fonteOptions = fontes.map((f) => ({ value: f.id, label: f.nome }));
   const motivoPerdaOptions = motivosPerda.map((m) => ({ value: m.id, label: m.nome }));
 
@@ -578,6 +583,9 @@ export default function Negociacoes() {
                 <TableIcon className="h-4 w-4" />
               </button>
             </div>
+            {isAdmin && (
+              <Button onClick={() => setShowImport(true)} size="sm" variant="outline" title="Subir vários leads de uma planilha CSV"><Upload className="h-4 w-4 mr-1" /> Importar CSV</Button>
+            )}
             <Button onClick={() => setShowForm(true)} size="sm"><Plus className="h-4 w-4 mr-1" /> Nova</Button>
           </div>
         </div>
@@ -828,6 +836,8 @@ export default function Negociacoes() {
                     </TableHead>
                   )}
                   <TableHead>Cliente</TableHead>
+                  <TableHead>Consultor</TableHead>
+                  <TableHead>Empreendimento</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Qualificação</TableHead>
                   <TableHead>Criado em</TableHead>
@@ -855,6 +865,8 @@ export default function Negociacoes() {
                           {novoTag(deal.created_at)}
                         </span>
                       </TableCell>
+                      <TableCell className="text-sm">{deal.responsavel_id ? (nomeConsultorPorId.get(deal.responsavel_id) ?? "—") : <span className="text-muted-foreground">Sem dono</span>}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{deal.empreendimento_id ? (nomeEmpreendimentoPorId.get(deal.empreendimento_id) ?? "—") : "—"}</TableCell>
                       <TableCell>
                         <Badge
                           variant={deal.status === "vendido" ? "default" : deal.status === "perdido" ? "destructive" : "outline"}
@@ -869,7 +881,7 @@ export default function Negociacoes() {
                   );
                 })}
                 {filtered.length === 0 && (
-                  <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="text-center text-muted-foreground py-8">Nenhuma negociação encontrada</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={isAdmin ? 7 : 6} className="text-center text-muted-foreground py-8">Nenhuma negociação encontrada</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
@@ -878,6 +890,16 @@ export default function Negociacoes() {
       </div>
 
       <DealFormDialog open={showForm} onOpenChange={setShowForm} onSuccess={fetchDeals} />
+      {isAdmin && (
+        <ImportLeadsCsvDialog
+          open={showImport}
+          onOpenChange={setShowImport}
+          onSuccess={fetchDeals}
+          users={users}
+          empreendimentos={empreendimentos}
+          fontes={fontes}
+        />
+      )}
       {isAdmin && selected.size > 0 && (
         <BulkActionsBar
           selectedDeals={selectedDeals}
