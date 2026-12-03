@@ -393,8 +393,10 @@ for (const arquivo of ARQUIVOS) {
 
     // o cliente marcou quinta às 10h; a IA devolve a visita no JSON
     const respostaDaIA = {
+      stop_reason: "end_turn",
       content: [
         {
+          type: "text",
           text: JSON.stringify({
             mensagens: ["Fechado! Te espero lá 😊"],
             visita: {
@@ -405,6 +407,58 @@ for (const arquivo of ARQUIVOS) {
         },
       ],
     };
+    // ⚠️ O nó lê o bloco de TEXTO da resposta. Se ele voltar a confiar no
+    // content[0], basta o modelo mandar raciocínio junto para a IA morrer
+    // em silêncio: cai sempre na frase aprovada e ninguém percebe, porque
+    // o fluxo termina verde e a chamada é paga do mesmo jeito.
+    {
+      const falaDaIA = JSON.stringify({ mensagens: ["Perfeito! Te espero 😊"] });
+      const respostas = [
+        ["resposta normal", { stop_reason: "end_turn", content: [{ type: "text", text: falaDaIA }] }, true],
+        ["raciocínio antes do texto", { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "o cliente quer sexta" }, { type: "text", text: falaDaIA }] }, true],
+        ["cortada no max_tokens", { stop_reason: "max_tokens", content: [{ type: "text", text: falaDaIA }] }, false],
+        ["erro da API", { type: "error", error: { type: "overloaded_error" } }, false],
+        ["corpo vazio", {}, false],
+      ];
+      const ctxIA = {
+        entrada: {
+          consultora: "diego",
+          telefone: "5553999112233",
+          nomeCliente: "Jeferson",
+          mensagensJaEnviadas: 1,
+          agoraISO: NOITE,
+          modoSombra: true,
+        },
+      };
+      for (const [nome, resposta, usouAIA] of respostas) {
+        try {
+          const j = rodarCodeNode(concluir.parameters.jsCode, {
+            json: resposta,
+            porNo: { "Preparar e decidir": ctxIA },
+            agora: NOITE,
+          })[0].json;
+          const pegou = (j.brutoDaIA || '').length > 0;
+          (pegou === usouAIA ? ok : erro)(
+            `${nome} -> ${pegou ? 'usou o texto da IA' : 'caiu na frase aprovada'}` +
+              (pegou === usouAIA ? '' : ' (ERRADO)'),
+          );
+          const falou = Array.isArray(j.mensagens) && j.mensagens.length > 0;
+          (falou ? ok : erro)(`  ${nome}: sempre sobra mensagem para mandar`);
+        } catch (e) {
+          erro(`${nome} estourou: ${e.message}`);
+        }
+      }
+    }
+
+    // o thinking do Haiku 5.5 vem ligado de fábrica e come o max_tokens
+    const noIA = wf.nodes.find((n) => n.name === "Chamar IA");
+    if (noIA) {
+      const corpo = noIA.parameters?.jsonBody ?? "";
+      (corpo.includes("thinking: { type: 'disabled' }") ? ok : erro)(
+        "o raciocínio do modelo vai desligado (senão come os 400 tokens)",
+      );
+    }
+
     const porConsultor = [
       ["diego", "diego@youngempreendimentos.com.br"],
       ["luciane", "luciane@youngempreendimentos.com.br"],

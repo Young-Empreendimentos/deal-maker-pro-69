@@ -202,9 +202,16 @@ const ctx = $('Preparar e decidir').first().json;
 let bruto = '';
 try {
   const r = $json;
-  bruto = (r.content && r.content[0] && r.content[0].text)        // Anthropic
+  // Procura o bloco de TEXTO. Não confiar no content[0]: se o modelo
+  // devolver raciocínio junto, o primeiro bloco não é o texto.
+  const blocos = Array.isArray(r.content) ? r.content : [];
+  const texto = blocos.find((b) => b && b.type === 'text' && typeof b.text === 'string');
+  bruto = (texto && texto.text)                                   // Anthropic
        || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) // OpenAI
        || r.text || '';
+  // Resposta cortada no meio da frase não serve: melhor a frase aprovada
+  // do que mandar meia ideia para o cliente.
+  if (r.stop_reason === 'max_tokens') bruto = '';
 } catch (err) { bruto = ''; }
 
 const d = BotPlantao.concluir(ctx.entrada, bruto);
@@ -392,7 +399,7 @@ function montar(comIA) {
           sendBody: true,
           specifyBody: "json",
           jsonBody:
-            "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, system: $json.promptSistema, messages: [{ role: 'user', content: $json.promptConversa }] }) }}",
+            "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, thinking: { type: 'disabled' }, system: $json.promptSistema, messages: [{ role: 'user', content: $json.promptConversa }] }) }}",
           options: { timeout: 20000, response: { response: { neverError: true } } },
         },
         [1100, 200],

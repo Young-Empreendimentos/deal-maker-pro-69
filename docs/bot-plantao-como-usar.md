@@ -364,6 +364,21 @@ diferentes, **nos quatro fluxos**.
 | e-mail da visita | a conversa segue; o e-mail é que não sai |
 | caixa sem persona | o bot **cala** |
 
+### O raciocínio do modelo vinha ligado, e isso matava a fase 2
+
+O Haiku 5.5 **pensa antes de responder por padrão**, e esse raciocínio conta no
+teto de 400 tokens. Duas coisas aconteciam juntas: a resposta vinha truncada ou
+não vinha, e o primeiro bloco da resposta deixava de ser o texto — então o nó lia
+vazio e caía na frase aprovada.
+
+Ou seja: a IA **nunca funcionaria**, toda conversa sairia com a frase pronta, a
+chamada seria paga do mesmo jeito e o fluxo terminaria verde. Ninguém perceberia.
+
+Agora o pedido vai com `thinking: { type: "disabled" }`, o nó procura o bloco de
+texto em vez de confiar na posição, e resposta cortada no meio
+(`stop_reason: max_tokens`) é tratada como resposta inútil — melhor a frase
+aprovada do que meia frase para o cliente.
+
 ### Webhook repetido
 
 O nó de webhook responde na hora (`onReceived`), então o Chatwoot não repete a
