@@ -21,7 +21,7 @@ No n8n, em Settings → Variables (ou nas variáveis de ambiente da instância):
 | `CHATWOOT_API_TOKEN` | token da API do Chatwoot | perfil do Chatwoot |
 | `EVOLUTION_URL` | URL da Evolution API | Railway |
 | `EVOLUTION_API_KEY` | chave global da Evolution | Railway |
-| `ANTHROPIC_API_KEY` | só na fase 2 (com IA) | console da Anthropic |
+| `GEMINI_API_KEY` | só na fase 2 (com IA) | Google AI Studio → API keys |
 
 ⚠️ Chave secreta **nunca** no corpo do nó nem em arquivo do repositório — só na
 variável do n8n.
@@ -364,20 +364,36 @@ diferentes, **nos quatro fluxos**.
 | e-mail da visita | a conversa segue; o e-mail é que não sai |
 | caixa sem persona | o bot **cala** |
 
-### O raciocínio do modelo vinha ligado, e isso matava a fase 2
+### O raciocínio do modelo, que quase matou a fase 2 duas vezes
 
-O Haiku 5.5 **pensa antes de responder por padrão**, e esse raciocínio conta no
-teto de 400 tokens. Duas coisas aconteciam juntas: a resposta vinha truncada ou
-não vinha, e o primeiro bloco da resposta deixava de ser o texto — então o nó lia
-vazio e caía na frase aprovada.
+A fase 2 usa o **`gemini-3.5-flash-lite`**. Esse modelo **pensa antes de
+responder**, e os tokens de raciocínio contam dentro do `maxOutputTokens`.
 
-Ou seja: a IA **nunca funcionaria**, toda conversa sairia com a frase pronta, a
-chamada seria paga do mesmo jeito e o fluxo terminaria verde. Ninguém perceberia.
+Com o teto apertado que o bot tinha antes (400), dava isto: a resposta vinha
+cortada ou não vinha, e o raciocínio aparecia na frente do texto. O nó lia vazio
+e caía na frase aprovada. Ou seja, a IA **nunca funcionaria** — toda conversa
+sairia com a frase pronta, a chamada seria paga do mesmo jeito e o fluxo
+terminaria verde. Ninguém perceberia.
 
-Agora o pedido vai com `thinking: { type: "disabled" }`, o nó procura o bloco de
-texto em vez de confiar na posição, e resposta cortada no meio
-(`stop_reason: max_tokens`) é tratada como resposta inútil — melhor a frase
-aprovada do que meia frase para o cliente.
+Três coisas seguram isso agora:
+
+| O quê | Por quê |
+|---|---|
+| `thinkingLevel: "minimal"` | é o mínimo que esse modelo aceita — **não dá para desligar de todo** |
+| `maxOutputTokens: 2048` | folga para o raciocínio caber sem comer a resposta |
+| o nó pula os pedaços `thought: true` | o texto vem **misturado** com o raciocínio, não é o `parts[0]` |
+
+O teto de 2048 **não é** o que mantém a mensagem curta — quem faz isso é o
+validador de estilo, que reprova texto comprido. E você paga os tokens que
+realmente saem, não o teto.
+
+Resposta com `finishReason: MAX_TOKENS` é descartada: melhor a frase aprovada do
+que meia frase chegando no cliente.
+
+⚠️ **Ative o faturamento no Google antes de ligar a fase 2.** No tier gratuito do
+Gemini as conversas podem ser usadas para melhorar os produtos da Google — e aqui
+são mensagens reais de cliente, com nome e telefone. No tier pago, não. O gasto
+no nosso volume é de centavos por dia; a questão não é o preço.
 
 ### Webhook repetido
 

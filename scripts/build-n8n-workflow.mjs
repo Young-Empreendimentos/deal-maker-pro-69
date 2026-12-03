@@ -202,16 +202,28 @@ const ctx = $('Preparar e decidir').first().json;
 let bruto = '';
 try {
   const r = $json;
-  // Procura o bloco de TEXTO. Não confiar no content[0]: se o modelo
-  // devolver raciocínio junto, o primeiro bloco não é o texto.
+  // Gemini: o texto vem em candidates[].content.parts[], e os pedaços de
+  // raciocínio vêm no meio marcados com thought: true. Pegar o parts[0] é
+  // o erro que mata a IA em silêncio.
+  const cand = (r.candidates && r.candidates[0]) || null;
+  const partes = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
+  const doGemini = partes
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+
+  // Os outros formatos ficam como rede, caso o modelo mude de novo.
   const blocos = Array.isArray(r.content) ? r.content : [];
   const texto = blocos.find((b) => b && b.type === 'text' && typeof b.text === 'string');
-  bruto = (texto && texto.text)                                   // Anthropic
+  bruto = doGemini                                                 // Gemini
+       || (texto && texto.text)                                    // Anthropic
        || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) // OpenAI
        || r.text || '';
+
   // Resposta cortada no meio da frase não serve: melhor a frase aprovada
   // do que mandar meia ideia para o cliente.
-  if (r.stop_reason === 'max_tokens') bruto = '';
+  const cortou = (cand && cand.finishReason === 'MAX_TOKENS') || r.stop_reason === 'max_tokens';
+  if (cortou) bruto = '';
 } catch (err) { bruto = ''; }
 
 const d = BotPlantao.concluir(ctx.entrada, bruto);
@@ -387,19 +399,18 @@ function montar(comIA) {
         "Chamar IA",
         {
           method: "POST",
-          url: "https://api.anthropic.com/v1/messages",
+          url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
           sendHeaders: true,
           headerParameters: {
             parameters: [
-              { name: "x-api-key", value: "={{ $env.ANTHROPIC_API_KEY }}" },
-              { name: "anthropic-version", value: "2023-06-01" },
+              { name: "x-goog-api-key", value: "={{ $env.GEMINI_API_KEY }}" },
               { name: "Content-Type", value: "application/json" },
             ],
           },
           sendBody: true,
           specifyBody: "json",
           jsonBody:
-            "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, thinking: { type: 'disabled' }, system: $json.promptSistema, messages: [{ role: 'user', content: $json.promptConversa }] }) }}",
+            "={{ JSON.stringify({   contents: [{ role: 'user', parts: [{ text: $json.promptConversa }] }],   systemInstruction: { parts: [{ text: $json.promptSistema }] },   generationConfig: {     maxOutputTokens: 2048,     thinkingConfig: { thinkingLevel: 'minimal' }   } }) }}",
           options: { timeout: 20000, response: { response: { neverError: true } } },
         },
         [1100, 200],

@@ -393,31 +393,41 @@ for (const arquivo of ARQUIVOS) {
 
     // o cliente marcou quinta às 10h; a IA devolve a visita no JSON
     const respostaDaIA = {
-      stop_reason: "end_turn",
-      content: [
+      candidates: [
         {
-          type: "text",
-          text: JSON.stringify({
-            mensagens: ["Fechado! Te espero lá 😊"],
-            visita: {
-              dataISO: "2026-12-04T10:00:00-03:00",
-              trechoDoCliente: "pode ser sexta às 10",
-            },
-          }),
+          finishReason: "STOP",
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  mensagens: ["Fechado! Te espero lá 😊"],
+                  visita: {
+                    dataISO: "2026-12-04T10:00:00-03:00",
+                    trechoDoCliente: "pode ser sexta às 10",
+                  },
+                }),
+              },
+            ],
+          },
         },
       ],
     };
-    // ⚠️ O nó lê o bloco de TEXTO da resposta. Se ele voltar a confiar no
-    // content[0], basta o modelo mandar raciocínio junto para a IA morrer
-    // em silêncio: cai sempre na frase aprovada e ninguém percebe, porque
-    // o fluxo termina verde e a chamada é paga do mesmo jeito.
+    // ⚠️ O Gemini devolve o texto em candidates[].content.parts[], com os
+    // pedaços de raciocínio MISTURADOS, marcados thought: true. Se o nó
+    // voltar a pegar o parts[0], a IA morre em silêncio: cai sempre na
+    // frase aprovada, ninguém percebe, e a chamada é paga do mesmo jeito.
     {
       const falaDaIA = JSON.stringify({ mensagens: ["Perfeito! Te espero 😊"] });
+      const candidato = (partes, finishReason) => ({
+        candidates: [{ finishReason, content: { parts: partes } }],
+      });
       const respostas = [
-        ["resposta normal", { stop_reason: "end_turn", content: [{ type: "text", text: falaDaIA }] }, true],
-        ["raciocínio antes do texto", { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "o cliente quer sexta" }, { type: "text", text: falaDaIA }] }, true],
-        ["cortada no max_tokens", { stop_reason: "max_tokens", content: [{ type: "text", text: falaDaIA }] }, false],
-        ["erro da API", { type: "error", error: { type: "overloaded_error" } }, false],
+        ["resposta normal", candidato([{ text: falaDaIA }], "STOP"), true],
+        ["raciocínio antes do texto", candidato([{ text: "o cliente falou em sexta", thought: true }, { text: falaDaIA }], "STOP"), true],
+        ["cortada no MAX_TOKENS", candidato([{ text: falaDaIA }], "MAX_TOKENS"), false],
+        ["só raciocínio, sem texto", candidato([{ text: "pensando...", thought: true }], "STOP"), false],
+        ["barrada pela segurança", { candidates: [{ finishReason: "SAFETY", content: {} }] }, false],
+        ["erro da API", { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "quota" } }, false],
         ["corpo vazio", {}, false],
       ];
       const ctxIA = {
@@ -450,12 +460,26 @@ for (const arquivo of ARQUIVOS) {
       }
     }
 
-    // o thinking do Haiku 5.5 vem ligado de fábrica e come o max_tokens
+    // No gemini-3.5-flash-lite o raciocínio NÃO desliga de todo: 'minimal'
+    // é o mínimo, e ele come o maxOutputTokens. Por isso o teto é folgado —
+    // quem segura o tamanho da mensagem é o validador de estilo.
     const noIA = wf.nodes.find((n) => n.name === "Chamar IA");
     if (noIA) {
       const corpo = noIA.parameters?.jsonBody ?? "";
-      (corpo.includes("thinking: { type: 'disabled' }") ? ok : erro)(
-        "o raciocínio do modelo vai desligado (senão come os 400 tokens)",
+      const url = noIA.parameters?.url ?? "";
+      const chave = JSON.stringify(noIA.parameters?.headerParameters ?? {});
+      (url.includes("gemini-3.5-flash-lite:generateContent") ? ok : erro)(
+        `modelo: ${url.split('/').pop() || url}`,
+      );
+      (chave.includes("GEMINI_API_KEY") && chave.includes("x-goog-api-key") ? ok : erro)(
+        "a chave vai no cabeçalho do Google",
+      );
+      (corpo.includes("thinkingLevel: 'minimal'") ? ok : erro)(
+        "raciocínio no mínimo",
+      );
+      const teto = Number((corpo.match(/maxOutputTokens:\s*(\d+)/) || [])[1] || 0);
+      (teto >= 1024 ? ok : erro)(
+        `maxOutputTokens ${teto} — precisa de folga, o raciocínio come daqui`,
       );
     }
 
