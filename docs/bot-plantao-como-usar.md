@@ -332,6 +332,80 @@ Quem aparecer com `lead_respondeu = false` e `ja_mandou_bom_dia = false` é
 quem receberia o bom dia naquele momento.
 
 ---
+## Quando alguma coisa dá errado
+
+### O banco fora do ar não solta o bot: ele cala
+
+Esse era o defeito mais perigoso, e ele terminava **verde** no n8n. O fluxo
+pergunta ao banco se a consultora já respondeu aquele número. Se a resposta
+não vier — erro, timeout, corpo vazio — a leitura antiga virava "ninguém
+respondeu ainda", e o bot escreveria para **todo mundo**, inclusive para quem a
+consultora já atende. O teto de 6 mensagens zerava junto.
+
+Agora é o contrário: resposta que não for `{ ja_respondeu, ja_enviadas }` faz o
+bot calar, e o registro guarda `estado indisponível (falha fechada)`. Bot calado
+é prejuízo zero; bot falando errado custa o lead e a confiança da consultora.
+
+Nos fluxos de horário (outbound e bom dia) a guarda é outra, mas dá no mesmo:
+a linha precisa ter telefone e consultora para entrar na fila, e resposta de erro
+não tem telefone — a fila sai vazia.
+
+A conferência (`npm run bot:check`) testa isso com cinco respostas estragadas
+diferentes, **nos quatro fluxos**.
+
+### O que cada peça faz ao falhar
+
+| Peça | Se falhar |
+|---|---|
+| leitura do estado no banco | o bot **cala** (falha fechada) |
+| chamada da IA | cai na frase aprovada, nunca em texto estranho |
+| validador reprova o texto | troca por frase aprovada |
+| envio no WhatsApp | o registro é gravado do mesmo jeito |
+| e-mail da visita | a conversa segue; o e-mail é que não sai |
+| caixa sem persona | o bot **cala** |
+
+### Webhook repetido
+
+O nó de webhook responde na hora (`onReceived`), então o Chatwoot não repete a
+entrega por demora. Se ainda assim chegasse repetido dentro dos 2-8 min de
+espera, sairia mensagem dobrada — o registro só é gravado no fim. Nunca vi
+acontecer, mas é o buraco conhecido.
+
+### A tarefa falsa "Atendimento WhatsApp"
+
+Existe outro fluxo no n8n, o `chatwoot-webhook`, que cria uma tarefa a cada
+mensagem enviada — são ~91 por dia hoje. Quando o bot mandar, a tarefa vai
+nascer **no nome da consultora**, como se ela tivesse atendido.
+
+A mensagem do bot já vai marcada para esse fluxo poder pular:
+
+```js
+content_attributes: { bot_plantao: true }
+```
+
+Falta a outra ponta: no `chatwoot-webhook`, pular quando
+`$json.content_attributes?.bot_plantao === true`. É uma linha, mas é num fluxo
+que já roda — então quem mexe é quem cuida dele.
+
+⚠️ A marca cobre a fase 1 e a fase 2, que mandam pelo Chatwoot. O **outbound** e
+o **bom dia** mandam pela Evolution, e a mensagem chega ao Chatwoot pelo espelho,
+sem a marca — nesses dois a tarefa falsa continua acontecendo.
+
+Para achar as tarefas que o bot causou:
+
+```sql
+select t.id, t.titulo, t.created_at
+from crm.crm_tasks t
+join crm.bot_plantao_log b
+  on right(regexp_replace(b.telefone, '\D', '', 'g'), 8)
+   = right(regexp_replace(t.telefone, '\D', '', 'g'), 8)
+where t.titulo = 'Atendimento WhatsApp'
+  and b.enviou = true
+  and t.created_at between b.criado_em - interval '5 minutes'
+                       and b.criado_em + interval '15 minutes';
+```
+
+---
 ## O que ainda não está pronto
 
 - **E-mail da visita**: o nó existe e foi conferido no simulador, mas **ainda
@@ -340,6 +414,5 @@ quem receberia o bom dia naquele momento.
   modelo de verdade. Só depois da fase 1 estável e de uma rodada em modo sombra.
 - **Bom dia das 7h45**: conferido no simulador e no banco, mas ainda não rodou
   numa manhã de verdade — depende de o plantão ter atendido alguém na véspera.
-- **Tarefa falsa no Pingolead**: o `chatwoot-webhook` ainda vai criar a tarefa
-  "Atendimento WhatsApp" no nome da consultora quando o bot mandar mensagem.
-  Precisa ser tratado antes de rodar muitos dias.
+- **Tarefa falsa no Pingolead**: a mensagem do bot já vai marcada, mas falta a
+  linha do outro lado, no `chatwoot-webhook`. Ver a seção acima.

@@ -120,6 +120,18 @@ if (e.ignorar) {
                     log: 'IGNORA: ' + e.motivoIgnorar } }];
 }
 const estado = $json || {};
+
+// ⚠️ FALHA FECHADA. A resposta boa do banco é { ja_respondeu, ja_enviadas }.
+// Qualquer outra coisa (erro, timeout, corpo vazio) e o bot CALA. Sem isto,
+// banco fora do ar vira bot escrevendo para contato que a consultora já
+// atende — e ninguém percebe, porque o fluxo termina verde.
+const estadoOk = estado && typeof estado.ja_respondeu === 'boolean';
+if (!estadoOk) {
+  return [{ json: { ...e, acao: 'calar', enviar: false, mensagens: [],
+                    motivo: 'não consegui ler o estado no banco',
+                    log: 'CALA: estado indisponível (falha fechada)' } }];
+}
+
 const d = BotPlantao.decidirSemIA({
   consultora: e.consultora,
   telefone: e.telefone,
@@ -141,6 +153,18 @@ if (e.ignorar) {
                     log: 'IGNORA: ' + e.motivoIgnorar } }];
 }
 const estado = $json || {};
+
+// ⚠️ FALHA FECHADA. A resposta boa do banco é { ja_respondeu, ja_enviadas }.
+// Qualquer outra coisa (erro, timeout, corpo vazio) e o bot CALA. Sem isto,
+// banco fora do ar vira bot escrevendo para contato que a consultora já
+// atende — e ninguém percebe, porque o fluxo termina verde.
+const estadoOk = estado && typeof estado.ja_respondeu === 'boolean';
+if (!estadoOk) {
+  return [{ json: { ...e, etapa: 'calar', acao: 'calar', enviar: false, mensagens: [],
+                    motivo: 'não consegui ler o estado no banco',
+                    log: 'CALA: estado indisponível (falha fechada)' } }];
+}
+
 const entrada = {
   consultora: e.consultora,
   telefone: e.telefone,
@@ -419,7 +443,7 @@ function montar(comIA) {
         sendBody: true,
         specifyBody: "json",
         jsonBody:
-          "={{ JSON.stringify({ content: $json.texto, message_type: 'outgoing' }) }}",
+          "={{ JSON.stringify({ content: $json.texto, message_type: 'outgoing', content_attributes: { bot_plantao: true } }) }}",
         options: { response: { response: { neverError: true } } },
       },
       [2640, 200],

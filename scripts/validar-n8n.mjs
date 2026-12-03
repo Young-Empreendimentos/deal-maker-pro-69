@@ -178,6 +178,34 @@ for (const arquivo of ARQUIVOS) {
   }
   ok(`${codeNodes.length} Code nodes compilam, nenhum com 'mode'`);
 
+  // --- os dois fluxos de horário: banco ruim não pode virar envio ---
+  // Aqui a guarda é o .filter(l => l && l.telefone && ...): resposta de erro do
+  // PostgREST não tem telefone, então vira ZERO item e nada é enviado. Isto
+  // prova que continua assim.
+  const escolher = codeNodes.find(
+    (n) => n.name === "Escolher pendente" || n.name === "Escolher lead",
+  );
+  if (escolher) {
+    const respostasRuins = [
+      ["erro do PostgREST", { code: "PGRST202", message: "not found" }],
+      ["corpo vazio", {}],
+      ["array vazio", []],
+      ["texto solto", "Internal Server Error"],
+      ["linha sem telefone", [{ consultora: "diego", inbox_id: 11 }]],
+    ];
+    for (const [nome, resposta] of respostasRuins) {
+      try {
+        const r = rodarCodeNode(escolher.parameters.jsCode, { json: resposta });
+        const qtd = Array.isArray(r) ? r.length : 1;
+        (qtd === 0 ? ok : erro)(
+          `banco devolveu ${nome} -> ${qtd === 0 ? "ninguém na fila" : `${qtd} ITEM(S) (falha aberta!)`}`,
+        );
+      } catch (e) {
+        ok(`banco devolveu ${nome} -> nó estourou, nada enviado`);
+      }
+    }
+  }
+
   // --- fluxo do bom dia das 7h45: confere o seu próprio caminho ---
   const decidirBd = codeNodes.find((n) => n.name === "Decidir bom dia");
   if (decidirBd) {
@@ -298,6 +326,42 @@ for (const arquivo of ARQUIVOS) {
       porNo: { "Normalizar entrada": entrada },
       agora: NOITE,
     });
+
+    // ⚠️ FALHA FECHADA: banco fora do ar não pode virar bot falante.
+    // Este é o caso que termina VERDE no n8n e erra em silêncio.
+    const respostasRuins = [
+      ["erro do PostgREST", { code: "PGRST202", message: "not found" }],
+      ["corpo vazio", {}],
+      ["array vazio", []],
+      ["texto solto", "Internal Server Error"],
+      ["null", null],
+    ];
+    for (const [nome, resposta] of respostasRuins) {
+      try {
+        const r = rodarCodeNode(decisor.parameters.jsCode, {
+          json: resposta,
+          porNo: { "Normalizar entrada": entrada },
+          agora: NOITE,
+        });
+        const j = r[0].json;
+        const calou = !(Array.isArray(j.mensagens) && j.mensagens.length > 0);
+        (calou ? ok : erro)(
+          `banco devolveu ${nome} -> ${calou ? "cala" : "FALOU (falha aberta!)"}`,
+        );
+      } catch (e) {
+        // Estourar também é falha fechada: o fluxo fica vermelho e nada sai.
+        ok(`banco devolveu ${nome} -> nó estourou, nada enviado`);
+      }
+    }
+
+    // a marca que permite ao chatwoot-webhook pular a tarefa falsa
+    const envio = wf.nodes.find((n) => n.name === "Enviar pelo Chatwoot");
+    if (envio) {
+      const corpo = envio.parameters?.jsonBody ?? "";
+      (corpo.includes("bot_plantao: true") ? ok : erro)(
+        "mensagem do bot vai marcada (content_attributes.bot_plantao)",
+      );
+    }
 
     // e no expediente tem que calar, mesmo com tudo certo
     const r3 = rodarCodeNode(decisor.parameters.jsCode, {
