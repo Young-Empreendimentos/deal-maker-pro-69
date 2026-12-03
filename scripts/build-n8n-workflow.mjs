@@ -22,6 +22,12 @@ const BLOCO = await readFile(path.join(SAIDA_DIR, "bot-plantao.js"), "utf8");
 let seq = 0;
 const id = (p) => `${p}-${String(++seq).padStart(3, "0")}`;
 
+// O seq zera a cada fluxo (os ids de nó ficam legíveis), mas webhookId NÃO pode
+// repetir entre fluxos: dois fluxos com o mesmo webhookId brigam pela URL de
+// teste, que é justamente a que a gente usa na rodada em sombra.
+let seqWh = 0;
+const idWebhook = () => `wh-${String(++seqWh).padStart(3, "0")}`;
+
 const no = (nome, type, typeVersion, parameters, [x, y], extra = {}) => ({
   parameters,
   id: id("n"),
@@ -329,7 +335,7 @@ function montar(comIA) {
         options: {},
       },
       [0, 300],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   nos.push(code("Normalizar entrada", NORMALIZAR, [220, 300]));
@@ -413,7 +419,7 @@ function montar(comIA) {
       1.1,
       { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
       [1980, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [2200, 200]));
@@ -424,7 +430,7 @@ function montar(comIA) {
       1.1,
       { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
       [2420, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   nos.push(
@@ -582,7 +588,7 @@ function montarOutbound() {
       1.1,
       { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
       [1100, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
@@ -593,7 +599,7 @@ function montarOutbound() {
       1.1,
       { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
       [1540, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   // Outbound vai pela Evolution: o lead ainda não tem conversa no Chatwoot.
@@ -721,7 +727,7 @@ function montarFollowUpManha() {
       1.1,
       { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
       [1100, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
@@ -732,7 +738,7 @@ function montarFollowUpManha() {
       1.1,
       { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
       [1540, 200],
-      { webhookId: id("wh") },
+      { webhookId: idWebhook() },
     ),
   );
   // Vai pela Evolution, como o outbound: parte destes contatos nasceu la e
