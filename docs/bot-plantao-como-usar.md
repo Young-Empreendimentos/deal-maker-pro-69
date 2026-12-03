@@ -133,6 +133,19 @@ mais nada. Não precisa apagar nem reverter o banco.
 
 ## O dia a dia
 
+### O que o bot responde sozinho, sem IA
+
+| O cliente pergunta | O bot responde |
+|---|---|
+| onde fica | o endereço, com a frase do próprio consultor |
+| que dias / que horário atendem | "de segunda a sábado, das 8h às 18h" |
+| financiamento, Serasa, comprovação de renda | a frase do financiamento direto |
+| valor, entrada, parcela | a desculpa do escritório |
+| qualquer outra coisa | "te explico amanhã" + "já conhece o empreendimento?" |
+
+Isso vale **inclusive na fase 1**, que não usa IA nenhuma. Se o endereço mudar,
+é em `PERSONAS` (`ondeFica`), no `abertura.ts`.
+
 ### Mudar o texto do bot
 
 Os textos ficam em `src/lib/botPlantao/frases.ts` e `abertura.ts`.
@@ -179,7 +192,8 @@ group by 1 order by 1 desc;
 
 | Motivo | Por quê |
 |---|---|
-| `expediente: o consultor atende` | fora da janela 18h-8h / 12h-13h |
+| `expediente: o consultor atende` | fora da janela 18h-8h / 12h-13h30 |
+| `almoço: volta às 13h30` | não é silêncio: ele avisa e deixa o gancho |
 | `a consultora já atende este contato` | ela já respondeu esse número antes |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |

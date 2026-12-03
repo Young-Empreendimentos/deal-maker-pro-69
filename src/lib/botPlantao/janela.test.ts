@@ -38,12 +38,16 @@ describe("conversão para Brasília", () => {
   });
 });
 
-describe("janela do bot (18h-8h + 12h-13h)", () => {
+describe("janela do bot (18h-8h + 12h-13h30)", () => {
   const casos: Array<[string, string, boolean]> = [
     ["quinta 09h BRT", "2026-12-03T12:00:00Z", false],
     ["quinta 11h59 BRT", "2026-12-03T14:59:00Z", false],
     ["quinta 12h30 BRT", "2026-12-03T15:30:00Z", true],
-    ["quinta 13h BRT", "2026-12-03T16:00:00Z", false],
+    // ✅ Elen (03/12/2026): o almoço vai até 13h30, não até 13h.
+    ["quinta 13h BRT", "2026-12-03T16:00:00Z", true],
+    ["quinta 13h29 BRT", "2026-12-03T16:29:00Z", true],
+    ["quinta 13h30 BRT", "2026-12-03T16:30:00Z", false],
+    ["quinta 14h BRT", "2026-12-03T17:00:00Z", false],
     ["quinta 17h59 BRT", "2026-12-03T20:59:00Z", false],
     ["quinta 18h BRT", "2026-12-03T21:00:00Z", true],
     ["quinta 23h BRT", "2026-12-04T02:00:00Z", true],

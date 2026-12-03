@@ -17,6 +17,8 @@ export type ChaveFrase =
   | "limite_de_mensagens"
   | "visita_fora_do_horario"
   | "visita_domingo"
+  | "dias_de_visita"
+  | "almoco_volto_logo"
   | "bom_dia_retomada";
 
 export const FRASES: Record<ChaveFrase, string> = {
@@ -37,8 +39,17 @@ export const FRASES: Record<ChaveFrase, string> = {
   sem_valor_so_no_escritorio:
     "A simulação certinha eu só consigo rodar no sistema do escritório. Amanhã cedo eu te mando algumas propostas, que horas fica bom pra ti?",
 
+  /**
+   * ✅ Elen (03/12/2026): a frase não pode morrer em "te explico amanhã" —
+   * tem que devolver uma pergunta: *"poderia incluir, você já conhece o
+   * empreendimento? sabe onde ficamos?"*
+   *
+   * É o mesmo movimento da abertura da Carolini: sai de um assunto que o bot
+   * não pode tratar e volta para o único que interessa de noite — se a pessoa
+   * conhece o lugar. De quebra, é a deixa natural para a visita.
+   */
   duvida_tecnica_amanha:
-    "Boa pergunta! Te explico direitinho amanhã, posso te chamar de manhã?",
+    "Boa pergunta! Te explico direitinho amanhã. Você já conhece o empreendimento, sabe onde ficamos?",
 
   limite_de_mensagens:
     "Vou te responder certinho logo cedo, combinado?",
@@ -48,6 +59,27 @@ export const FRASES: Record<ChaveFrase, string> = {
 
   visita_domingo:
     "No domingo não temos atendimento. Consigo te receber no sábado ou na segunda, qual fica melhor?",
+
+  /**
+   * ✅ Elen (03/12/2026): *"se perguntar sobre localização, que dias pode
+   * visitar, coisas assim"*. 19 leads abriram a conversa perguntando isso em
+   * 90 dias. O bot sabe a resposta — é a mesma janela de visita que ele já
+   * usa para confirmar — então não tem por que empurrar para amanhã.
+   */
+  dias_de_visita:
+    "Atendemos de segunda a sábado, das 8h às 18h. Qual dia fica melhor pra ti?",
+
+  /**
+   * ✅ Elen (03/12/2026): *"se for das 12h as 13:30, que é o período de
+   * almoço, pode falar algo: estou no almoço, assim que voltar pro escritório
+   * podemos conversar."*
+   *
+   * É a frase mais honesta do bot: nessa hora a consultora está mesmo
+   * almoçando. Vem acompanhada do gancho da modalidade, que é o que a Elen
+   * quer reforçar — a conversa não morre esperando as 13h30.
+   */
+  almoco_volto_logo:
+    "Estou no almoço agora, assim que eu voltar pro escritório a gente conversa direitinho 😊",
 
   /* --- Follow-up da manhã (7h45), para quem não respondeu no plantão --- */
 

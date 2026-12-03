@@ -71,6 +71,24 @@ SE PERGUNTAREM DE VALOR, PARCELA OU SIMULAÇÃO, responda exatamente:
 SE PERGUNTAREM ALGO TÉCNICO que você não sabe, responda exatamente:
 "${FRASES.duvida_tecnica_amanha}"
 
+DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
+de lead novo, depois de valor):
+
+SE PERGUNTAREM ONDE FICA, responda exatamente:
+${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
+
+SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
+"${FRASES.dias_de_visita}"
+
+DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
+de lead novo, depois de valor):
+
+SE PERGUNTAREM ONDE FICA, responda exatamente:
+${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
+
+SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
+"${FRASES.dias_de_visita}"
+
 SOBRE FINANCIAMENTO você PODE falar da modalidade, porque não tem número.
 Use estas frases exatas, sem mudar nenhuma palavra:
 - "${FRASES.modalidade_pergunta}"

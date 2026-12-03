@@ -172,6 +172,78 @@ batida das 7h45 — e uma só, porque a seguinte já é 8h.
 
 Quem alimenta o fluxo é `crm.bot_plantao_followup_manha()`, que devolve os **fatos**
 (falou quando, respondeu, já recebeu o bom dia). Quem **decide** é o motor, em BRT.
+## O que os leads perguntam de verdade
+
+✅ Elen (03/12/2026): *"pode até ver as dúvidas dos leads assim que entram para
+ficarmos mais preparados."* Fui olhar: **1.279 primeiras mensagens** de lead nos
+últimos 90 dias, no banco.
+
+| O que perguntam na primeira mensagem | Quantos | O bot responde? |
+|---|---|---|
+| veio de anúncio / "quero informações" | ~275 | ✅ a abertura já trata |
+| valor, entrada, parcela | 187 | ✅ a desculpa do escritório |
+| **onde fica** | 50 | ✅ **responde** |
+| infraestrutura (água, luz, asfalto) | 27 | ❌ fica para o consultor |
+| **que dia dá para visitar** | 19 | ✅ **responde** |
+| tamanho do lote | 18 | ❌ depende do lote |
+| construção | 17 | ❌ |
+| prazo de obra | 8 | ❌ |
+| escritura / documentação | 1 | ❌ |
+
+⚠️ O número de "anúncio" está inflado: boa parte vem do **rodapé do card do
+Facebook**, que entra junto com a mensagem ("🏡Terrenos disponíveis no Morada!"),
+não de alguém escrevendo isso. Serve para dizer que o lead veio de anúncio — que
+é o que o bot usa — mas não é pergunta.
+
+### Três respostas saíram da IA e viraram código
+
+Onde fica, que dias atende e como funciona o financiamento têm resposta **sempre
+igual**, sem número e sem compromisso. Passar isso por um modelo só adicionava
+risco. Agora saem direto do código — o que significa que **a fase 1, sem IA
+nenhuma, já responde as três**.
+
+O texto de *onde fica* não foi inventado: é o que os consultores respondem,
+tirado das mensagens reais.
+
+| Empreendimento | O que o bot responde | De quem veio |
+|---|---|---|
+| Morada da Coxilha | "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" | Bernardo, Diego e Luciane |
+| Érico Veríssimo | "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" | Andreza, que repete isso palavra por palavra |
+
+As duas terminam em pergunta de propósito: é o gancho de volta para a visita.
+**Consultor sem `ondeFica` cadastrado não fala de localização** — o bot não
+inventa endereço.
+
+### O financiamento direto, reforçado
+
+✅ Elen (03/12/2026): *"acho que reforçar aquela parte que não pedimos comprovante
+de renda e que o financiamento é direto conosco é muito bom."*
+
+Quem perguntar de financiamento, boleto, análise de crédito, Serasa ou "meu nome
+está sujo" recebe a frase aprovada, inteira, sem passar pela IA:
+
+> Sobre o nosso financiamento, por ser realizado direto com a empresa, não há
+> burocracia: você não precisa passar por análise de crédito ou comprovação de renda.
+
+**Com número no meio, não.** *"Qual o valor da parcela do financiamento?"* é
+pergunta de valor, e a resposta volta a ser o escritório.
+
+### O almoço
+
+✅ Elen (03/12/2026): *"se for das 12h as 13:30, que é o período de almoço, pode
+falar algo: estou no almoço, assim que voltar pro escritório podemos conversar."*
+A janela do almoço foi de 12h-13h para **12h-13h30** — a meia hora a mais é
+justamente quando o cliente escreve achando que já tem gente de volta.
+
+> Estou no almoço agora, assim que eu voltar pro escritório a gente conversa direitinho 😊
+>
+> Você já conhece nossa modalidade de financiamento direto com a incorporadora?
+
+É a frase mais honesta do bot: nessa hora a consultora está mesmo almoçando. O
+gancho da modalidade vai junto para a conversa não morrer esperando as 13h30.
+
+Mas pergunta respondível ganha a resposta, não a desculpa: quem perguntar onde
+fica ao meio-dia recebe o endereço, não o "estou no almoço".
 ## O que o bot pode dizer
 
 ✅ **Só acolhe e puxa para o horário.** Qualquer dúvida técnica vira

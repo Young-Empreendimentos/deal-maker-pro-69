@@ -305,4 +305,75 @@ console.log(`\n${negrito("── 11. Quando o bot fica quieto")}`);
   console.log(cinza("   ↑ teto de 6 por plantão: encerra educado em vez de insistir."));
 }
 
+/* 13 — onde fica ------------------------------------------------------ */
+{
+  cena("13. O cliente pergunta onde fica", NOITE, "Diego");
+  const B = motorEm(NOITE);
+  cliente("Onde fica mesmo o loteamento?");
+  bot(
+    B.decidirSemIA({
+      consultora: "diego",
+      nomeCliente: "Jeferson",
+      mensagemDoLead: "Onde fica mesmo o loteamento?",
+      mensagensJaEnviadas: 2,
+      historico: [{ de: "cliente", texto: "Onde fica mesmo o loteamento?" }],
+      agoraISO: NOITE,
+    }),
+  );
+  console.log(cinza("   ↑ resposta do próprio consultor, sem IA nenhuma."));
+}
+
+/* 14 — que dias atendem ----------------------------------------------- */
+{
+  cena("14. O cliente pergunta que dias atendem", MADRUGADA, "Helen");
+  const B = motorEm(MADRUGADA);
+  cliente("Vocês atendem sábado?");
+  bot(
+    B.decidirSemIA({
+      consultora: "helen",
+      nomeCliente: "Carla",
+      mensagemDoLead: "Vocês atendem sábado?",
+      mensagensJaEnviadas: 2,
+      historico: [{ de: "cliente", texto: "Vocês atendem sábado?" }],
+      agoraISO: MADRUGADA,
+    }),
+  );
+}
+
+/* 15 — o diferencial do financiamento --------------------------------- */
+{
+  cena("15. O cliente pergunta do financiamento", NOITE, "Bernardo");
+  const B = motorEm(NOITE);
+  cliente("Meu nome está sujo, consigo comprar?");
+  bot(
+    B.decidirSemIA({
+      consultora: "bernardo",
+      nomeCliente: "Patrícia",
+      mensagemDoLead: "Meu nome está sujo, consigo comprar?",
+      mensagensJaEnviadas: 2,
+      historico: [{ de: "cliente", texto: "Meu nome está sujo, consigo comprar?" }],
+      agoraISO: NOITE,
+    }),
+  );
+  console.log(cinza("   ↑ sem análise de crédito é o que mais segura o lead."));
+}
+
+/* 16 — o almoço -------------------------------------------------------- */
+{
+  cena("16. Conversa no horário do almoço", MEIO_DIA, "Luciane");
+  const B = motorEm(MEIO_DIA);
+  cliente("E aí, me conta mais sobre o bairro");
+  bot(
+    B.decidirSemIA({
+      consultora: "luciane",
+      nomeCliente: "Marcos",
+      mensagemDoLead: "E aí, me conta mais sobre o bairro",
+      mensagensJaEnviadas: 2,
+      historico: [{ de: "cliente", texto: "E aí, me conta mais sobre o bairro" }],
+      agoraISO: MEIO_DIA,
+    }),
+  );
+  console.log(cinza("   ↑ vale das 12h às 13h30, que é quando ela está mesmo almoçando."));
+}
+
 console.log(cinza("\nTudo acima saiu de dist-n8n/bot-plantao.js. Mudou o código, muda aqui.\n"));

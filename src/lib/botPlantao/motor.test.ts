@@ -10,6 +10,7 @@ import { lerRespostaDaIA } from "./prompt";
 import { agendar, porExtenso } from "./agendamento";
 import { PERSONAS } from "./abertura";
 import { podeChamarLead } from "./outbound";
+import { validar } from "./estilo";
 
 /** Quinta 03/12/2026, 20h BRT — dentro da janela do bot. */
 const NOITE = "2026-12-03T23:00:00Z";
@@ -64,7 +65,9 @@ describe("preparar: abertura sem IA", () => {
     }
   });
 
-  it("conversa em andamento pede a IA", () => {
+  it("pergunta de valor é respondida sem IA", () => {
+    // Mudou em 03/12/2026: valor, onde fica e que dias atende saem do código,
+    // não do modelo. A resposta é sempre a mesma; o modelo só traria risco.
     const p = preparar(
       base({
         mensagensJaEnviadas: 2,
@@ -74,12 +77,28 @@ describe("preparar: abertura sem IA", () => {
         ],
       }),
     );
+    expect(p.etapa).toBe("responder");
+    if (p.etapa === "responder") {
+      expect(p.decisao.mensagens[0]).toContain("escritório");
+    }
+  });
+
+  it("conversa de verdade pede a IA", () => {
+    const p = preparar(
+      base({
+        mensagensJaEnviadas: 2,
+        historico: [
+          { de: "consultor", texto: "Boa noite, tudo bem?" },
+          { de: "cliente", texto: "tudo, é para morar mesmo, estou me casando" },
+        ],
+      }),
+    );
     expect(p.etapa).toBe("perguntar_ia");
     if (p.etapa === "perguntar_ia") {
       expect(p.promptSistema).toMatch(/Diego/);
       expect(p.promptSistema).toMatch(/Morada da Coxilha/);
       expect(p.promptSistema).toMatch(/PROIBIDO/);
-      expect(p.promptConversa).toMatch(/quanto custa/);
+      expect(p.promptConversa).toMatch(/estou me casando/);
     }
   });
 
@@ -319,5 +338,49 @@ describe("agendamento: formatação e limites", () => {
   it("sábado às 19h não pode, vira pedido", () => {
     const r = agendar({ dataISO: "2026-12-05T22:00:00Z" }, { persona: PERSONAS.diego, agoraMs });
     expect(r.situacao).toBe("encaminhada");
+  });
+});
+
+describe("o recuo devolve uma pergunta, não um ponto final", () => {
+  // ✅ Elen (03/12/2026): "poderia incluir, você já conhece o empreendimento?
+  // sabe onde ficamos?" — o recuo não pode matar a conversa.
+  const daIA = (texto: string) =>
+    JSON.stringify({ mensagens: [texto], visita: null });
+
+  it("pergunta se já conhece o empreendimento", () => {
+    const d = concluir(
+      base({ mensagensJaEnviadas: 2 }),
+      daIA("A escritura costuma sair em até 90 dias após a quitação."),
+    );
+    expect(d.origem).toBe("frase_fixa");
+    expect(d.mensagens[0]).toContain("já conhece o empreendimento");
+    expect(d.mensagens[0]).toContain("sabe onde ficamos");
+  });
+
+  it("termina em pergunta, sempre", () => {
+    const d = concluir(
+      base({ mensagensJaEnviadas: 2 }),
+      daIA("O prazo de obra é de 24 meses."),
+    );
+    expect(d.mensagens[0].trim().endsWith("?")).toBe(true);
+  });
+
+  it("se a IA falou de dinheiro, o recuo é a desculpa do escritório", () => {
+    // Senão o bot respondia "te explico amanhã" para quem perguntou o preço,
+    // ignorando o que a pessoa quis saber.
+    const d = concluir(
+      base({ mensagensJaEnviadas: 2 }),
+      daIA("A entrada fica em torno de R$ 15.000 e o restante em 36x."),
+    );
+    expect(d.mensagens[0]).toContain("escritório");
+    expect(d.mensagens[0]).toContain("que horas fica bom");
+    expect(d.mensagens[0]).not.toContain("já conhece o empreendimento");
+  });
+
+  it("IA muda, o recuo continua passando no validador", () => {
+    for (const bruto of ["", "{}", "texto solto sem json", daIA("—")]) {
+      const d = concluir(base({ mensagensJaEnviadas: 2 }), bruto);
+      expect(validar(d.mensagens).ok, bruto).toBe(true);
+    }
   });
 });

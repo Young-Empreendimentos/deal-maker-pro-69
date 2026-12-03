@@ -28,10 +28,12 @@ import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
 import {
   botPodeFalar,
   motivoDaJanela,
+  ehAlmoco,
   avaliarVisita,
   atrasoDeRespostaSeg,
   atrasoEntreMensagensSeg,
   emBRT,
+  ehAlmoco,
 } from "./janela";
 import {
   PERSONAS,
@@ -51,6 +53,7 @@ import {
 } from "./prompt";
 import { agendar, porExtenso, type Email, type VisitaExtraida } from "./agendamento";
 import { podeChamarLead, faixaDe, MINUTOS_AINDA_QUENTE } from "./outbound";
+import { classificarPergunta, type TipoDePergunta } from "./pergunta";
 import {
   devoMandarBomDia,
   naJanelaDoBomDia,
@@ -157,6 +160,15 @@ export function preparar(e: EntradaDoBot): Preparo {
     return { etapa: "responder", decisao: montar(e, mensagens, "abertura") };
   }
 
+  // Antes de chamar a IA: três perguntas o código responde sozinho, e
+  // responde melhor. São as mais comuns depois da abertura, a resposta é
+  // sempre a mesma, e passar isso por um modelo só adiciona risco.
+  // ⚙️ em vez de ✨ — e, de quebra, a fase 1 (sem IA) passa a responder.
+  const resposta = respostaDireta(e, persona);
+  if (resposta) {
+    return { etapa: "responder", decisao: resposta };
+  }
+
   // Daqui em diante é conversa de verdade: precisa da IA.
   const ctx: ContextoDaConversa = {
     persona,
@@ -169,6 +181,73 @@ export function preparar(e: EntradaDoBot): Preparo {
     promptSistema: promptDeSistema(ctx),
     promptConversa: promptDeConversa(ctx),
   };
+}
+
+/** A última coisa que o cliente escreveu nesta conversa. */
+function ultimaDoCliente(e: EntradaDoBot): string | undefined {
+  const h = e.historico ?? [];
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i].de === "cliente") return h[i].texto;
+  }
+  return e.mensagemDoLead;
+}
+/**
+ * O cliente perguntou algo que o código sabe responder palavra por palavra?
+ *
+ * ✅ Elen (03/12/2026): *"se perguntar sobre localização, que dias pode
+ * visitar, coisas assim"*.
+ *
+ * Nas 1.279 primeiras mensagens de lead dos últimos 90 dias, **onde fica**
+ * aparece 50 vezes e **que dias atende** 19 — e as duas têm resposta fixa, sem
+ * número e sem compromisso. Valor aparece 187 vezes e tem resposta fixa também,
+ * que é a desculpa do escritório.
+ *
+ * Nenhuma delas precisa de IA. Devolver `undefined` é dizer "isto aqui é
+ * conversa, chama o modelo".
+ */
+function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined {
+  const pergunta = classificarPergunta(ultimaDoCliente(e));
+
+  if (pergunta === "localizacao" && persona.ondeFica) {
+    const d = montar(e, [persona.ondeFica], "frase_fixa");
+    d.motivo = "perguntou onde fica";
+    d.log = `${d.log} | respondeu onde fica, sem IA`;
+    return d;
+  }
+  if (pergunta === "dias_de_visita") {
+    const d = montar(e, [frase("dias_de_visita")], "frase_fixa");
+    d.motivo = "perguntou que dias atendemos";
+    d.log = `${d.log} | respondeu os dias, sem IA`;
+    return d;
+  }
+  if (pergunta === "financiamento") {
+    // Elen: reforçar que é direto com a incorporadora e sem comprovação de
+    // renda. É o diferencial que mais segura o lead, e não tem número nenhum.
+    const d = montar(e, [frase("modalidade_sem_burocracia")], "frase_fixa");
+    d.motivo = "perguntou do financiamento";
+    d.log = `${d.log} | explicou a modalidade, sem IA`;
+    return d;
+  }
+  if (pergunta === "dinheiro") {
+    const d = montar(e, [frase("sem_valor_so_no_escritorio")], "frase_fixa");
+    d.motivo = "perguntou de valor";
+    d.log = `${d.log} | desconversou do valor, sem IA`;
+    return d;
+  }
+
+  // Almoço: a consultora está mesmo almoçando. Avisa e deixa o gancho da
+  // modalidade no ar, para a conversa não morrer esperando as 13h30.
+  if (ehAlmoco(e.agoraISO ? new Date(e.agoraISO) : new Date())) {
+    const d = montar(
+      e,
+      [frase("almoco_volto_logo"), frase("modalidade_pergunta")],
+      "frase_fixa",
+    );
+    d.motivo = "almoço: volta às 13h30";
+    d.log = `${d.log} | almoço`;
+    return d;
+  }
+  return undefined;
 }
 
 /* ------------------------------------------------------------------ *
@@ -219,16 +298,61 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
   }
   const r = validar(texto);
   if (!r.ok) {
-    return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`);
+    return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
   }
   return montar(e, r.mensagens, "ia");
 }
 
-/** Reprovou ou falhou: manda texto fixo em vez de coisa estranha. */
-function recuar(e: EntradaDoBot, motivo: string): Decisao {
-  const d = montar(e, [frase("duvida_tecnica_amanha")], "frase_fixa");
+
+/**
+ * Reprovou ou falhou: manda texto fixo em vez de coisa estranha.
+ *
+ * Mas texto fixo não quer dizer texto burro. Quem decide QUAL frase sai é a
+ * pergunta do cliente, não o defeito da IA:
+ *
+ *  - perguntou **onde fica** → responde, com o texto do próprio consultor;
+ *  - perguntou **que dias atende** → responde, é a janela de visita que ele
+ *    já usa para confirmar;
+ *  - perguntou **de dinheiro** → a desculpa do escritório, que trata o
+ *    assunto em vez de fingir que não ouviu;
+ *  - qualquer outra coisa → "te explico amanhã" + o gancho da visita.
+ *
+ * Antes era sempre a última. Respondiam "te explico direitinho amanhã" para
+ * quem só queria o endereço — sendo que todo consultor responde isso o dia
+ * inteiro. Toda saída aqui continua sendo texto aprovado: errar a
+ * classificação não produz mensagem errada, produz mensagem genérica.
+ */
+function recuar(
+  e: EntradaDoBot,
+  motivo: string,
+  reprovas: Array<{ motivo: string }> = [],
+): Decisao {
+  const persona = PERSONAS[e.consultora];
+  const pergunta: TipoDePergunta = classificarPergunta(ultimaDoCliente(e));
+  const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
+
+  let texto: string;
+  let porque: string;
+  if (pergunta === "localizacao" && persona?.ondeFica) {
+    texto = persona.ondeFica;
+    porque = "perguntou onde fica";
+  } else if (pergunta === "dias_de_visita") {
+    texto = frase("dias_de_visita");
+    porque = "perguntou que dias atendemos";
+  } else if (pergunta === "financiamento") {
+    texto = frase("modalidade_sem_burocracia");
+    porque = "perguntou do financiamento";
+  } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
+    texto = frase("sem_valor_so_no_escritorio");
+    porque = "assunto de valor";
+  } else {
+    texto = frase("duvida_tecnica_amanha");
+    porque = "assunto do consultor";
+  }
+
+  const d = montar(e, [texto], "frase_fixa");
   d.motivo = motivo;
-  d.log = `${d.log} | recuou (${motivo})`;
+  d.log = `${d.log} | recuou (${motivo}) -> ${porque}`;
   return d;
 }
 
@@ -329,6 +453,7 @@ export const BotPlantao = {
   podeIniciarConversa,
   podeChamarLead,
   faixaDe,
+  classificarPergunta,
   decidirBomDia,
   devoMandarBomDia,
   naJanelaDoBomDia,

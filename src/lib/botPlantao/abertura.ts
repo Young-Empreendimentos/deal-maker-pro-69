@@ -23,7 +23,7 @@
  * cumprimento de hora parece mais humano que um "Oi" genérico.
  */
 
-import { emBRT } from "./janela";
+import { emBRT, ehAlmoco } from "./janela";
 
 export interface Persona {
   /** Como a pessoa se apresenta ao cliente. Nome curto, não o do crachá. */
@@ -36,6 +36,19 @@ export interface Persona {
   tipo: string;
   /** Instância na Evolution, para quando o bot PUXA conversa (outbound). */
   instancia: string;
+  /**
+   * Resposta para "onde fica?", que é a 3ª pergunta mais comum de lead novo
+   * (50 das 1.279 primeiras mensagens em 90 dias) — e a que o bot mais
+   * precisava saber, já que ele próprio pergunta "sabe onde ficamos?".
+   *
+   * ⚠️ Não foi inventado: é o que os consultores respondem, tirado das
+   * mensagens reais. Morada vem de Bernardo, Diego e Luciane; Érico Veríssimo
+   * vem da Andreza, que repete essa frase palavra por palavra.
+   *
+   * Termina em pergunta de propósito: é o gancho de volta para a visita.
+   * Sem isto cadastrado, o bot não fala de localização — não inventa endereço.
+   */
+  ondeFica?: string;
   /**
    * Para onde vai o aviso de visita marcada.
    *
@@ -116,12 +129,12 @@ export const MOLDE_CAROLINI: Persona = {
 };
 
 export const PERSONAS: Record<string, Persona> = {
-  luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br" },
-  helen: { nome: "Helen", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br" },
-  joana: { nome: "Joana", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br" },
-  andreza: { nome: "Andreza", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br" },
-  diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br" },
-  bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br" },
+  luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
+  helen: { nome: "Helen", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
+  joana: { nome: "Joana", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
+  andreza: { nome: "Andreza", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
+  diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
+  bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
 };
 
 /**
@@ -161,7 +174,7 @@ export function personaDaInbox(inboxId: number): Persona | undefined {
 export function saudacao(quando: Date = new Date()): string {
   const { hora } = emBRT(quando);
   if (hora >= 18 || hora < 5) return "Boa noite";
-  if (hora < 13) return "Bom dia"; // inclui a janela do almoço (12h-13h)
+  if (hora < 13) return "Bom dia"; // inclui a janela do almoço
   return "Boa tarde";
 }
 
@@ -293,6 +306,6 @@ export function podeIniciarConversa(quando: Date = new Date()): boolean {
   const { hora } = emBRT(quando);
   if (hora >= 18 && hora < 22) return true; // começo da noite
   if (hora === 7) return true; // antes do expediente
-  if (hora === 12) return true; // almoço
+  if (ehAlmoco(quando)) return true; // almoço (12h-13h30)
   return false;
 }

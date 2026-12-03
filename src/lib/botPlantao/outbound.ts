@@ -20,7 +20,7 @@
  * de madrugada queima o lead. Daí a regra abaixo.
  */
 
-import { emBRT, botPodeFalar } from "./janela";
+import { emBRT, botPodeFalar, ehAlmoco } from "./janela";
 
 /** Até aqui o lead ainda está no site/celular: pode chamar a qualquer hora. */
 export const MINUTOS_AINDA_QUENTE = 30;
@@ -38,7 +38,7 @@ export function faixaDe(quando: Date = new Date()): Faixa {
 /** Horas em que faz sentido abordar um lead que já esfriou. */
 function horaCivilizada(quando: Date): boolean {
   const { hora } = emBRT(quando);
-  return (hora >= 18 && hora < 22) || hora === 7 || hora === 12;
+  return (hora >= 18 && hora < 22) || hora === 7 || ehAlmoco(quando);
 }
 
 export interface AvaliacaoOutbound {

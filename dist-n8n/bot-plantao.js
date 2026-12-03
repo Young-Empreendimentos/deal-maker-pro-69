@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 03/12/2026, 09:47:52 (BRT)
+ * Gerado em: 03/12/2026, 10:08:15 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -62,10 +62,36 @@ var BotPlantao = (() => {
     /* --- Saídas padrão --- */
     /** Qualquer pergunta de preço, parcela, desconto ou simulação. */
     sem_valor_so_no_escritorio: "A simula\xE7\xE3o certinha eu s\xF3 consigo rodar no sistema do escrit\xF3rio. Amanh\xE3 cedo eu te mando algumas propostas, que horas fica bom pra ti?",
-    duvida_tecnica_amanha: "Boa pergunta! Te explico direitinho amanh\xE3, posso te chamar de manh\xE3?",
+    /**
+     * ✅ Elen (03/12/2026): a frase não pode morrer em "te explico amanhã" —
+     * tem que devolver uma pergunta: *"poderia incluir, você já conhece o
+     * empreendimento? sabe onde ficamos?"*
+     *
+     * É o mesmo movimento da abertura da Carolini: sai de um assunto que o bot
+     * não pode tratar e volta para o único que interessa de noite — se a pessoa
+     * conhece o lugar. De quebra, é a deixa natural para a visita.
+     */
+    duvida_tecnica_amanha: "Boa pergunta! Te explico direitinho amanh\xE3. Voc\xEA j\xE1 conhece o empreendimento, sabe onde ficamos?",
     limite_de_mensagens: "Vou te responder certinho logo cedo, combinado?",
     visita_fora_do_horario: "Consigo verificar um hor\xE1rio especial pra ti. Deixa eu confirmar com a equipe e te retorno amanh\xE3 cedo pra fechar, pode ser?",
     visita_domingo: "No domingo n\xE3o temos atendimento. Consigo te receber no s\xE1bado ou na segunda, qual fica melhor?",
+    /**
+     * ✅ Elen (03/12/2026): *"se perguntar sobre localização, que dias pode
+     * visitar, coisas assim"*. 19 leads abriram a conversa perguntando isso em
+     * 90 dias. O bot sabe a resposta — é a mesma janela de visita que ele já
+     * usa para confirmar — então não tem por que empurrar para amanhã.
+     */
+    dias_de_visita: "Atendemos de segunda a s\xE1bado, das 8h \xE0s 18h. Qual dia fica melhor pra ti?",
+    /**
+     * ✅ Elen (03/12/2026): *"se for das 12h as 13:30, que é o período de
+     * almoço, pode falar algo: estou no almoço, assim que voltar pro escritório
+     * podemos conversar."*
+     *
+     * É a frase mais honesta do bot: nessa hora a consultora está mesmo
+     * almoçando. Vem acompanhada do gancho da modalidade, que é o que a Elen
+     * quer reforçar — a conversa não morre esperando as 13h30.
+     */
+    almoco_volto_logo: "Estou no almo\xE7o agora, assim que eu voltar pro escrit\xF3rio a gente conversa direitinho \u{1F60A}",
     /* --- Follow-up da manhã (7h45), para quem não respondeu no plantão --- */
     /**
      * ✅ Elen (03/12/2026). É a única frase do bot que OFERECE simulação, e por
@@ -283,18 +309,26 @@ var BotPlantao = (() => {
       data: `${p.year}-${p.month}-${p.day}`
     };
   }
+  var ALMOCO_FIM_HORA = 13;
+  var ALMOCO_FIM_MINUTO = 30;
+  function ehAlmoco(quando = /* @__PURE__ */ new Date()) {
+    const { hora, minuto, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return false;
+    if (hora === 12) return true;
+    return hora === ALMOCO_FIM_HORA && minuto < ALMOCO_FIM_MINUTO;
+  }
   function botPodeFalar(quando = /* @__PURE__ */ new Date()) {
     const { hora, diaSemana } = emBRT(quando);
     if (diaSemana === 7) return true;
     if (hora >= 18 || hora < 8) return true;
-    if (hora === 12) return true;
+    if (ehAlmoco(quando)) return true;
     return false;
   }
   function motivoDaJanela(quando = /* @__PURE__ */ new Date()) {
     const { hora, diaSemana } = emBRT(quando);
     if (diaSemana === 7) return "domingo, sem expediente";
     if (hora >= 18 || hora < 8) return "fora do expediente (18h-8h)";
-    if (hora === 12) return "hor\xE1rio de almo\xE7o (12h-13h)";
+    if (ehAlmoco(quando)) return "hor\xE1rio de almo\xE7o (12h-13h30)";
     return "expediente: o consultor atende";
   }
   var VISITA_HORA_INICIO = 8;
@@ -320,12 +354,12 @@ var BotPlantao = (() => {
 
   // src/lib/botPlantao/abertura.ts
   var PERSONAS = {
-    luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br" },
-    helen: { nome: "Helen", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br" },
-    joana: { nome: "Joana", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br" },
-    andreza: { nome: "Andreza", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br" },
-    diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br" },
-    bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br" }
+    luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
+    helen: { nome: "Helen", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
+    joana: { nome: "Joana", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
+    andreza: { nome: "Andreza", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
+    diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
+    bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" }
   };
   var PERSONA_POR_INBOX = {
     3: "helen",
@@ -387,7 +421,7 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     const { hora } = emBRT(quando);
     if (hora >= 18 && hora < 22) return true;
     if (hora === 7) return true;
-    if (hora === 12) return true;
+    if (ehAlmoco(quando)) return true;
     return false;
   }
 
@@ -434,6 +468,24 @@ SE PERGUNTAREM DE VALOR, PARCELA OU SIMULA\xC7\xC3O, responda exatamente:
 
 SE PERGUNTAREM ALGO T\xC9CNICO que voc\xEA n\xE3o sabe, responda exatamente:
 "${FRASES.duvida_tecnica_amanha}"
+
+DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
+de lead novo, depois de valor):
+
+SE PERGUNTAREM ONDE FICA, responda exatamente:
+${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
+
+SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
+"${FRASES.dias_de_visita}"
+
+DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
+de lead novo, depois de valor):
+
+SE PERGUNTAREM ONDE FICA, responda exatamente:
+${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
+
+SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
+"${FRASES.dias_de_visita}"
 
 SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
 Use estas frases exatas, sem mudar nenhuma palavra:
@@ -595,7 +647,7 @@ Escreva a pr\xF3xima mensagem.`;
   }
   function horaCivilizada(quando) {
     const { hora } = emBRT(quando);
-    return hora >= 18 && hora < 22 || hora === 7 || hora === 12;
+    return hora >= 18 && hora < 22 || hora === 7 || ehAlmoco(quando);
   }
   function podeChamarLead(minutosDesdeCadastro, quando = /* @__PURE__ */ new Date()) {
     if (!botPodeFalar(quando)) {
@@ -614,6 +666,20 @@ Escreva a pr\xF3xima mensagem.`;
       pode: false,
       motivo: `cadastrou h\xE1 ${Math.round(minutosDesdeCadastro)} min e agora \xE9 madrugada: espera as 7h`
     };
+  }
+
+  // src/lib/botPlantao/pergunta.ts
+  var DINHEIRO2 = /\b(valor(es)?|pre[çc]o|quanto|entrada|parcela\w*|presta[çc]\w+|or[çc]amento|simula\w*|desconto|barato|caro)\b/i;
+  var FINANCIAMENTO = /\b(financia\S*|boleto|comprova\S*\s+de\s+renda|an[áa]lise\s+de\s+cr[ée]dito|score|serasa|spc|nome\s+(est[áa]\s+|t[áa]\s+)?(sujo|limpo)|restri[çc]\S*\s+no\s+nome|banco|caixa\s+econ[õô]mica)\b/i;
+  var LOCALIZACAO = /\b(onde|localiza\w*|endere[çc]\w*|qual\s+(o\s+)?bairro|que\s+bairro|como\s+chego|como\s+fa[çc]o\s+para\s+chegar|fica\s+(onde|perto|pr[óo]ximo)|regi[ãa]o|em\s+qual\s+cidade|que\s+cidade)\b/i;
+  var DIAS_DE_VISITA = /\b(que\s+dias?|quais?\s+dias?|qual\s+(o\s+)?hor[áa]rio|que\s+hor[áa]rio|atendem?\s+(s[áa]bado|domingo|fim\s+de\s+semana)|abre\w*\s+(s[áa]bado|domingo)|funciona\s+(s[áa]bado|domingo|aos)|posso\s+(ir|visitar)\s+(que|qual|quando)|quando\s+posso\s+(ir|visitar|conhecer))\b/i;
+  function classificarPergunta(texto) {
+    if (!texto || texto.trim().length < 2) return "outra";
+    if (DINHEIRO2.test(texto)) return "dinheiro";
+    if (FINANCIAMENTO.test(texto)) return "financiamento";
+    if (DIAS_DE_VISITA.test(texto)) return "dias_de_visita";
+    if (LOCALIZACAO.test(texto)) return "localizacao";
+    return "outra";
   }
 
   // src/lib/botPlantao/followup.ts
@@ -693,6 +759,10 @@ Escreva a pr\xF3xima mensagem.`;
       });
       return { etapa: "responder", decisao: montar(e, mensagens, "abertura") };
     }
+    const resposta = respostaDireta(e, persona);
+    if (resposta) {
+      return { etapa: "responder", decisao: resposta };
+    }
     const ctx = {
       persona,
       nomeCliente: e.nomeCliente,
@@ -704,6 +774,51 @@ Escreva a pr\xF3xima mensagem.`;
       promptSistema: promptDeSistema(ctx),
       promptConversa: promptDeConversa(ctx)
     };
+  }
+  function ultimaDoCliente(e) {
+    const h = e.historico ?? [];
+    for (let i = h.length - 1; i >= 0; i--) {
+      if (h[i].de === "cliente") return h[i].texto;
+    }
+    return e.mensagemDoLead;
+  }
+  function respostaDireta(e, persona) {
+    const pergunta = classificarPergunta(ultimaDoCliente(e));
+    if (pergunta === "localizacao" && persona.ondeFica) {
+      const d = montar(e, [persona.ondeFica], "frase_fixa");
+      d.motivo = "perguntou onde fica";
+      d.log = `${d.log} | respondeu onde fica, sem IA`;
+      return d;
+    }
+    if (pergunta === "dias_de_visita") {
+      const d = montar(e, [frase("dias_de_visita")], "frase_fixa");
+      d.motivo = "perguntou que dias atendemos";
+      d.log = `${d.log} | respondeu os dias, sem IA`;
+      return d;
+    }
+    if (pergunta === "financiamento") {
+      const d = montar(e, [frase("modalidade_sem_burocracia")], "frase_fixa");
+      d.motivo = "perguntou do financiamento";
+      d.log = `${d.log} | explicou a modalidade, sem IA`;
+      return d;
+    }
+    if (pergunta === "dinheiro") {
+      const d = montar(e, [frase("sem_valor_so_no_escritorio")], "frase_fixa");
+      d.motivo = "perguntou de valor";
+      d.log = `${d.log} | desconversou do valor, sem IA`;
+      return d;
+    }
+    if (ehAlmoco(e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date())) {
+      const d = montar(
+        e,
+        [frase("almoco_volto_logo"), frase("modalidade_pergunta")],
+        "frase_fixa"
+      );
+      d.motivo = "almo\xE7o: volta \xE0s 13h30";
+      d.log = `${d.log} | almo\xE7o`;
+      return d;
+    }
+    return void 0;
   }
   function concluir(e, brutoDaIA) {
     const persona = PERSONAS[e.consultora];
@@ -742,14 +857,35 @@ Escreva a pr\xF3xima mensagem.`;
     }
     const r = validar(texto);
     if (!r.ok) {
-      return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`);
+      return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
     }
     return montar(e, r.mensagens, "ia");
   }
-  function recuar(e, motivo) {
-    const d = montar(e, [frase("duvida_tecnica_amanha")], "frase_fixa");
+  function recuar(e, motivo, reprovas = []) {
+    const persona = PERSONAS[e.consultora];
+    const pergunta = classificarPergunta(ultimaDoCliente(e));
+    const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
+    let texto;
+    let porque;
+    if (pergunta === "localizacao" && persona?.ondeFica) {
+      texto = persona.ondeFica;
+      porque = "perguntou onde fica";
+    } else if (pergunta === "dias_de_visita") {
+      texto = frase("dias_de_visita");
+      porque = "perguntou que dias atendemos";
+    } else if (pergunta === "financiamento") {
+      texto = frase("modalidade_sem_burocracia");
+      porque = "perguntou do financiamento";
+    } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
+      texto = frase("sem_valor_so_no_escritorio");
+      porque = "assunto de valor";
+    } else {
+      texto = frase("duvida_tecnica_amanha");
+      porque = "assunto do consultor";
+    }
+    const d = montar(e, [texto], "frase_fixa");
     d.motivo = motivo;
-    d.log = `${d.log} | recuou (${motivo})`;
+    d.log = `${d.log} | recuou (${motivo}) -> ${porque}`;
     return d;
   }
   function calar(e, motivo) {
@@ -808,6 +944,7 @@ Escreva a pr\xF3xima mensagem.`;
     podeIniciarConversa,
     podeChamarLead,
     faixaDe,
+    classificarPergunta,
     decidirBomDia,
     devoMandarBomDia,
     naJanelaDoBomDia,

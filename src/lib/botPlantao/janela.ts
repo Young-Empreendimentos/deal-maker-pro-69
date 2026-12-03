@@ -46,6 +46,27 @@ export function emBRT(quando: Date = new Date()): MomentoBRT {
 }
 
 /* ------------------------------------------------------------------ *
+ * Almoço
+ *
+ * ✅ Elen (03/12/2026): *"se for das 12h as 13:30, que é o período de almoço,
+ * pode falar algo: estou no almoço, assim que voltar pro escritório podemos
+ * conversar."* Antes ia só até as 13h.
+ *
+ * A meia hora a mais importa: 13h00-13h30 é justamente quando o cliente
+ * manda mensagem achando que já tem gente de volta.
+ * ------------------------------------------------------------------ */
+
+export const ALMOCO_FIM_HORA = 13;
+export const ALMOCO_FIM_MINUTO = 30;
+
+export function ehAlmoco(quando: Date = new Date()): boolean {
+  const { hora, minuto, diaSemana } = emBRT(quando);
+  if (diaSemana === 7) return false; // domingo o dia todo é do bot
+  if (hora === 12) return true;
+  return hora === ALMOCO_FIM_HORA && minuto < ALMOCO_FIM_MINUTO;
+}
+
+/* ------------------------------------------------------------------ *
  * Janela do BOT — quando ele pode falar
  * Decisão da Elen: 18h -> 8h, todos os dias, e 12h-13h.
  * Domingo não há expediente, então o bot cobre o dia inteiro.
@@ -55,7 +76,7 @@ export function botPodeFalar(quando: Date = new Date()): boolean {
   const { hora, diaSemana } = emBRT(quando);
   if (diaSemana === 7) return true; // domingo: sem expediente o dia todo
   if (hora >= 18 || hora < 8) return true; // noite e madrugada
-  if (hora === 12) return true; // almoço
+  if (ehAlmoco(quando)) return true;
   return false;
 }
 
@@ -64,7 +85,7 @@ export function motivoDaJanela(quando: Date = new Date()): string {
   const { hora, diaSemana } = emBRT(quando);
   if (diaSemana === 7) return "domingo, sem expediente";
   if (hora >= 18 || hora < 8) return "fora do expediente (18h-8h)";
-  if (hora === 12) return "horário de almoço (12h-13h)";
+  if (ehAlmoco(quando)) return "horário de almoço (12h-13h30)";
   return "expediente: o consultor atende";
 }
 
