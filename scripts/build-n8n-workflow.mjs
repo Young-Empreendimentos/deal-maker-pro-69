@@ -1,0 +1,796 @@
+/**
+ * Gera o fluxo do n8n do Bot de Plantão, com o bloco de decisão já embutido
+ * nos Code nodes.
+ *
+ *   node scripts/build-n8n-workflow.mjs
+ *
+ * Saída:
+ *   dist-n8n/workflow-fase1-sem-ia.json   (abertura só, determinístico)
+ *   dist-n8n/workflow-fase2-com-ia.json   (fase 1 + resposta livre com IA)
+ *
+ * ⚠️ Importe como fluxo NOVO. Não cole nada dentro de um fluxo que já roda.
+ * Depois de importar, rode no botão "Execute workflow" ANTES de ativar.
+ */
+
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+
+const RAIZ = path.resolve(import.meta.dirname, "..");
+const SAIDA_DIR = path.join(RAIZ, "dist-n8n");
+const BLOCO = await readFile(path.join(SAIDA_DIR, "bot-plantao.js"), "utf8");
+
+let seq = 0;
+const id = (p) => `${p}-${String(++seq).padStart(3, "0")}`;
+
+const no = (nome, type, typeVersion, parameters, [x, y], extra = {}) => ({
+  parameters,
+  id: id("n"),
+  name: nome,
+  type,
+  typeVersion,
+  position: [x, y],
+  ...extra,
+});
+
+const code = (nome, jsCode, pos) =>
+  no(nome, "n8n-nodes-base.code", 2, { jsCode }, pos);
+
+const seEhVerdade = (nome, expressao, pos) =>
+  no(
+    nome,
+    "n8n-nodes-base.if",
+    2.2,
+    {
+      conditions: {
+        options: {
+          caseSensitive: true,
+          leftValue: "",
+          typeValidation: "loose",
+          version: 2,
+        },
+        conditions: [
+          {
+            id: id("c"),
+            leftValue: expressao,
+            rightValue: "",
+            operator: { type: "boolean", operation: "true", singleValue: true },
+          },
+        ],
+        combinator: "and",
+      },
+      looseTypeValidation: true,
+      options: {},
+    },
+    pos,
+  );
+
+const http = (nome, parameters, pos) =>
+  no(nome, "n8n-nodes-base.httpRequest", 4.2, parameters, pos);
+
+/* ---------------------------------------------------------------- *
+ * Corpo dos Code nodes
+ * ---------------------------------------------------------------- */
+
+const NORMALIZAR = `// Entrada: webhook do Chatwoot (evento message_created).
+// Saída: o que o motor do bot precisa saber.
+${BLOCO}
+
+const b = $json.body || $json;
+
+// Só mensagem que ENTROU, de conversa de verdade. Nota interna nunca.
+const ehEntrada = b.message_type === 'incoming' || b.message_type === 0;
+const ehPrivada = b.private === true;
+const conteudo  = (b.content || '').trim();
+const inboxId   = Number(b.inbox && b.inbox.id);
+const persona   = BotPlantao.PERSONA_POR_INBOX[inboxId];
+
+const telefone = String(
+  (b.sender && (b.sender.phone_number || b.sender.identifier)) || ''
+).replace(/\\D/g, '');
+
+const motivoIgnorar =
+  !ehEntrada        ? 'não é mensagem de entrada' :
+  ehPrivada         ? 'nota interna' :
+  !conteudo         ? 'mensagem sem texto' :
+  !persona          ? 'caixa ' + inboxId + ' não é de vendas' :
+  !telefone         ? 'sem telefone' :
+  b.sender && b.sender.identifier && String(b.sender.identifier).includes('@g.us')
+                    ? 'mensagem de grupo' : null;
+
+return [{ json: {
+  ignorar: !!motivoIgnorar,
+  motivoIgnorar,
+  telefone,
+  consultora: persona || null,
+  inboxId,
+  conversationId: b.conversation && b.conversation.id,
+  nomeCliente: (b.sender && b.sender.name) || null,
+  mensagemDoLead: conteudo,
+  referralDoMeta: !!(b.content_attributes && b.content_attributes.external_ad_reply),
+  // ⚠️ MODO SOMBRA: em true o bot decide mas NÃO envia. Comece assim.
+  modoSombra: true,
+}}];`;
+
+const DECIDIR_SEM_IA = `// Decide usando só a abertura determinística (sem IA).
+${BLOCO}
+
+const e = $('Normalizar entrada').first().json;
+if (e.ignorar) {
+  return [{ json: { ...e, acao: 'calar', enviar: false, mensagens: [],
+                    log: 'IGNORA: ' + e.motivoIgnorar } }];
+}
+const estado = $json || {};
+const d = BotPlantao.decidirSemIA({
+  consultora: e.consultora,
+  telefone: e.telefone,
+  nomeCliente: e.nomeCliente,
+  mensagemDoLead: e.mensagemDoLead,
+  referralDoMeta: e.referralDoMeta,
+  consultoraJaRespondeu: estado.ja_respondeu === true,
+  mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
+  modoSombra: e.modoSombra === true,
+});
+return [{ json: { ...e, ...d } }];`;
+
+const PREPARAR_IA = `// Decide; se precisar de IA, monta o prompt.
+${BLOCO}
+
+const e = $('Normalizar entrada').first().json;
+if (e.ignorar) {
+  return [{ json: { ...e, etapa: 'calar', enviar: false, mensagens: [],
+                    log: 'IGNORA: ' + e.motivoIgnorar } }];
+}
+const estado = $json || {};
+const entrada = {
+  consultora: e.consultora,
+  telefone: e.telefone,
+  nomeCliente: e.nomeCliente,
+  mensagemDoLead: e.mensagemDoLead,
+  referralDoMeta: e.referralDoMeta,
+  consultoraJaRespondeu: estado.ja_respondeu === true,
+  mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
+  historico: estado.historico || [{ de: 'cliente', texto: e.mensagemDoLead }],
+  modoSombra: e.modoSombra === true,
+  emailConsultor: e.emailConsultor,
+};
+const p = BotPlantao.preparar(entrada);
+
+if (p.etapa === 'calar') {
+  return [{ json: { ...e, entrada, etapa: 'calar', enviar: false, mensagens: [],
+                    acao: 'calar', motivo: p.motivo, log: 'CALA: ' + p.motivo } }];
+}
+if (p.etapa === 'responder') {
+  return [{ json: { ...e, entrada, etapa: 'responder', ...p.decisao } }];
+}
+return [{ json: { ...e, entrada, etapa: 'perguntar_ia',
+                  promptSistema: p.promptSistema, promptConversa: p.promptConversa } }];`;
+
+const CONCLUIR_IA = `// Valida o que a IA escreveu. Reprovou, não sai.
+${BLOCO}
+
+const ctx = $('Preparar e decidir').first().json;
+let bruto = '';
+try {
+  const r = $json;
+  bruto = (r.content && r.content[0] && r.content[0].text)        // Anthropic
+       || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) // OpenAI
+       || r.text || '';
+} catch (err) { bruto = ''; }
+
+const d = BotPlantao.concluir(ctx.entrada, bruto);
+return [{ json: { ...ctx, ...d, brutoDaIA: bruto } }];`;
+
+const SEPARAR_MENSAGENS = `// Uma mensagem por item, com a pausa de quem digita entre elas.
+const d = $json;
+return (d.mensagens || []).map((texto, i) => ({
+  json: {
+    texto,
+    indice: i,
+    pausaSeg: i === 0 ? 0 : (d.atrasosEntreSeg || [])[i - 1] || 6,
+    conversationId: d.conversationId,
+  },
+}));`;
+
+const ESCOLHER_LEAD = `// Um item por lead da fila. Vem de crm.bot_plantao_leads_novos().
+const leads = Array.isArray($json) ? $json : ($json.leads || [$json]);
+return leads
+  .filter(l => l && l.telefone && l.inbox_id)
+  .slice(0, 20) // teto por rodada, para não disparar em rajada
+  .map(l => ({ json: l }));`;
+
+const DECIDIR_OUTBOUND = `// Decide se puxa conversa com um lead que nunca escreveu.
+${BLOCO}
+
+const l = $json;
+const consultora = BotPlantao.PERSONA_POR_INBOX[Number(l.inbox_id)];
+
+if (!consultora) {
+  return [{ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
+                    motivo: 'caixa ' + l.inbox_id + ' não é de vendas',
+                    log: 'CALA: caixa não é de vendas' } }];
+}
+
+const d = BotPlantao.decidirSemIA({
+  consultora,
+  telefone: l.telefone,
+  nomeCliente: l.nome_cliente,
+  // sem mensagemDoLead = o bot está PUXANDO conversa
+  minutosDesdeCadastro: Number(l.minutos_desde_cadastro),
+  consultoraJaRespondeu: false, // a função SQL já garantiu que ninguém falou
+  mensagensJaEnviadas: 0,
+  // ⚠️ MODO SOMBRA: em true decide mas NÃO envia. Comece assim.
+  modoSombra: true,
+});
+
+const p = BotPlantao.PERSONAS[consultora];
+return [{ json: { ...l, consultora, instancia: p.instancia, ...d,
+                  modoSombra: true } }];`;
+
+const ESCOLHER_PENDENTE = `// Um item por contato pendente. Vem de crm.bot_plantao_followup_manha().
+const linhas = Array.isArray($json) ? $json : ($json.leads || [$json]);
+return linhas
+  .filter(l => l && l.telefone && l.consultora)
+  .slice(0, 30)
+  .map(l => ({ json: l }));`;
+
+const DECIDIR_BOM_DIA = `// O bom dia das 7h45 para quem o bot atendeu e nao respondeu.
+${BLOCO}
+
+const l = $json;
+const d = BotPlantao.decidirBomDia({
+  consultora: l.consultora,
+  telefone: l.telefone,
+  nomeCliente: l.nome_cliente,
+  leadRespondeu: l.lead_respondeu === true,
+  jaMandouBomDia: l.ja_mandou_bom_dia === true,
+  minutosDesdeUltimaDoBot: Number(l.minutos_desde_ultima_do_bot),
+  // MODO SOMBRA: em true decide mas NAO envia. Comece assim.
+  modoSombra: true,
+});
+
+const p = BotPlantao.PERSONAS[l.consultora] || {};
+return [{ json: { ...l, instancia: p.instancia, conversationId: l.conversation_id,
+                  ...d, modoSombra: true } }];`;
+const GRAVAR = `// Monta a linha do registro (vai para crm.bot_plantao_log).
+const d = $json;
+return [{ json: {
+  telefone: d.telefone,
+  consultora: d.consultora,
+  conversation_id: d.conversationId || null,
+  acao: d.acao || 'calar',
+  enviou: d.enviar === true,
+  origem: d.origem || null,
+  mensagens: d.mensagens || [],
+  motivo: d.motivo || d.motivoIgnorar || null,
+  atraso_seg: d.atrasoSeg || null,
+  visita_iso: d.visitaConfirmadaISO || null,
+  modo_sombra: d.modoSombra === true,
+}}];`;
+
+/* ---------------------------------------------------------------- *
+ * Montagem
+ * ---------------------------------------------------------------- */
+
+/**
+ * Credencial de e-mail da casa. A mesma `gmailOAuth2` "Chave Comercial"
+ * que já envia em 6 fluxos ativos do n8n, remetente comercial@. Não criar
+ * credencial nova: esta já foi testada ponta a ponta (01/10/2026).
+ */
+const GMAIL_COMERCIAL = {
+  gmailOAuth2: { id: "rhzl4WyoCwpAXDPM", name: "Chave Comercial" },
+};
+
+const SUPA = "={{ $env.SUPABASE_URL }}";
+const CHAVE = "={{ $env.SUPABASE_SECRET }}";
+
+function montar(comIA) {
+  seq = 0;
+  const nos = [];
+  const lig = {};
+  const liga = (de, para, saida = 0) => {
+    lig[de] = lig[de] || { main: [] };
+    while (lig[de].main.length <= saida) lig[de].main.push([]);
+    lig[de].main[saida].push({ node: para, type: "main", index: 0 });
+  };
+
+  nos.push(
+    no(
+      "Webhook Chatwoot",
+      "n8n-nodes-base.webhook",
+      2,
+      {
+        httpMethod: "POST",
+        path: comIA ? "bot-plantao" : "bot-plantao-fase1",
+        responseMode: "onReceived",
+        options: {},
+      },
+      [0, 300],
+      { webhookId: id("wh") },
+    ),
+  );
+  nos.push(code("Normalizar entrada", NORMALIZAR, [220, 300]));
+
+  nos.push(
+    http(
+      "Buscar estado",
+      {
+        method: "POST",
+        url: `=${"{{ $env.SUPABASE_URL }}"}/rest/v1/rpc/bot_plantao_estado`,
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+            { name: "Accept", value: "application/vnd.pgrst.object+json" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: '={{ JSON.stringify({ p_telefone: $json.telefone }) }}',
+        options: { response: { response: { neverError: true } } },
+      },
+      [440, 300],
+    ),
+  );
+
+  const nomeDecisor = comIA ? "Preparar e decidir" : "Decidir (sem IA)";
+  nos.push(code(nomeDecisor, comIA ? PREPARAR_IA : DECIDIR_SEM_IA, [660, 300]));
+
+  liga("Webhook Chatwoot", "Normalizar entrada");
+  liga("Normalizar entrada", "Buscar estado");
+  liga("Buscar estado", nomeDecisor);
+
+  let antesDoEnvio = nomeDecisor;
+
+  if (comIA) {
+    nos.push(seEhVerdade("Precisa da IA?", "={{ $json.etapa === 'perguntar_ia' }}", [880, 300]));
+    nos.push(
+      http(
+        "Chamar IA",
+        {
+          method: "POST",
+          url: "https://api.anthropic.com/v1/messages",
+          sendHeaders: true,
+          headerParameters: {
+            parameters: [
+              { name: "x-api-key", value: "={{ $env.ANTHROPIC_API_KEY }}" },
+              { name: "anthropic-version", value: "2023-06-01" },
+              { name: "Content-Type", value: "application/json" },
+            ],
+          },
+          sendBody: true,
+          specifyBody: "json",
+          jsonBody:
+            "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, system: $json.promptSistema, messages: [{ role: 'user', content: $json.promptConversa }] }) }}",
+          options: { timeout: 20000, response: { response: { neverError: true } } },
+        },
+        [1100, 200],
+      ),
+    );
+    nos.push(code("Concluir com validação", CONCLUIR_IA, [1320, 200]));
+    nos.push(no("Juntar", "n8n-nodes-base.noOp", 1, {}, [1540, 300]));
+
+    liga(nomeDecisor, "Precisa da IA?");
+    liga("Precisa da IA?", "Chamar IA", 0);
+    liga("Precisa da IA?", "Juntar", 1);
+    liga("Chamar IA", "Concluir com validação");
+    liga("Concluir com validação", "Juntar");
+    antesDoEnvio = "Juntar";
+  }
+
+  nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [1760, 300]));
+  liga(antesDoEnvio, "Vai enviar?");
+
+  nos.push(
+    no(
+      "Esperar (2-8 min)",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
+      [1980, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [2200, 200]));
+  nos.push(
+    no(
+      "Pausa entre mensagens",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      [2420, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  nos.push(
+    http(
+      "Enviar pelo Chatwoot",
+      {
+        method: "POST",
+        url: "={{ $env.CHATWOOT_URL }}/api/v1/accounts/{{ $env.CHATWOOT_ACCOUNT_ID }}/conversations/{{ $json.conversationId }}/messages",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "api_access_token", value: "={{ $env.CHATWOOT_API_TOKEN }}" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody:
+          "={{ JSON.stringify({ content: $json.texto, message_type: 'outgoing' }) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [2640, 200],
+    ),
+  );
+
+  liga("Vai enviar?", "Esperar (2-8 min)", 0);
+  liga("Esperar (2-8 min)", "Separar mensagens");
+  liga("Separar mensagens", "Pausa entre mensagens");
+  liga("Pausa entre mensagens", "Enviar pelo Chatwoot");
+
+    // --- aviso de visita para o consultor -------------------------------
+  // Sai em paralelo com a mensagem do WhatsApp: o e-mail não precisa
+  // esperar os 2-8 min de atraso humano. Em modo sombra não sai (enviar=false).
+  if (comIA) {
+    nos.push(
+      seEhVerdade(
+        "Marcou visita?",
+        "={{ $json.enviar === true && !!$json.email && !!$json.email.para }}",
+        [1100, 820],
+      ),
+    );
+    nos.push(
+      no(
+        "Avisar o consultor",
+        "n8n-nodes-base.gmail",
+        2.1,
+        {
+          sendTo: "={{ $json.email.para }}",
+          subject: "={{ $json.email.assunto }}",
+          emailType: "text",
+          message: "={{ $json.email.corpo }}",
+          options: { appendAttribution: false },
+        },
+        [1320, 820],
+        { credentials: GMAIL_COMERCIAL, onError: "continueRegularOutput" },
+      ),
+    );
+  }
+
+nos.push(code("Montar registro", GRAVAR, [1980, 420]));
+  nos.push(
+    http(
+      "Gravar no log",
+      {
+        method: "POST",
+        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
+            { name: "Prefer", value: "return=minimal" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: "={{ JSON.stringify($json) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [2200, 420],
+    ),
+  );
+
+  liga("Vai enviar?", "Montar registro", 1);
+  liga("Enviar pelo Chatwoot", "Montar registro");
+  liga("Montar registro", "Gravar no log");
+  if (comIA) {
+    liga("Juntar", "Marcou visita?");
+    liga("Marcou visita?", "Avisar o consultor", 0);
+  }
+
+  return {
+    name: comIA ? "Bot de Plantão (fase 2, com IA)" : "Bot de Plantão (fase 1, sem IA)",
+    nodes: nos,
+    connections: lig,
+    settings: { executionOrder: "v1" },
+    pinData: {},
+  };
+}
+
+/* ---------------------------------------------------------------- *
+ * Outbound: lead que entrou no funil e nunca escreveu
+ * ---------------------------------------------------------------- */
+
+function montarOutbound() {
+  seq = 0;
+  const nos = [];
+  const lig = {};
+  const liga = (de, para, saida = 0) => {
+    lig[de] = lig[de] || { main: [] };
+    while (lig[de].main.length <= saida) lig[de].main.push([]);
+    lig[de].main[saida].push({ node: para, type: "main", index: 0 });
+  };
+
+  nos.push(
+    no(
+      "A cada 15 min",
+      "n8n-nodes-base.scheduleTrigger",
+      1.2,
+      { rule: { interval: [{ field: "minutes", minutesInterval: 15 }] } },
+      [0, 300],
+    ),
+  );
+  nos.push(
+    http(
+      "Buscar leads novos",
+      {
+        method: "POST",
+        url: "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_leads_novos",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: '={{ JSON.stringify({ p_horas: 12 }) }}',
+        options: { response: { response: { neverError: true } } },
+      },
+      [220, 300],
+    ),
+  );
+  nos.push(code("Escolher lead", ESCOLHER_LEAD, [440, 300]));
+  nos.push(code("Decidir outbound", DECIDIR_OUTBOUND, [660, 300]));
+  nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [880, 300]));
+  nos.push(
+    no(
+      "Esperar (2-8 min)",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
+      [1100, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
+  nos.push(
+    no(
+      "Pausa entre mensagens",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      [1540, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  // Outbound vai pela Evolution: o lead ainda não tem conversa no Chatwoot.
+  // A integração Evolution->Chatwoot cria a conversa sozinha (autoCreate).
+  nos.push(
+    http(
+      "Enviar pela Evolution",
+      {
+        method: "POST",
+        url: "={{ $env.EVOLUTION_URL }}/message/sendText/{{ $json.instancia }}",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: "={{ $env.EVOLUTION_API_KEY }}" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody:
+          "={{ JSON.stringify({ number: $json.telefone, text: $json.texto }) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [1760, 200],
+    ),
+  );
+  nos.push(code("Montar registro", GRAVAR, [1100, 420]));
+  nos.push(
+    http(
+      "Gravar no log",
+      {
+        method: "POST",
+        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
+            { name: "Prefer", value: "return=minimal" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: "={{ JSON.stringify($json) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [1320, 420],
+    ),
+  );
+
+  liga("A cada 15 min", "Buscar leads novos");
+  liga("Buscar leads novos", "Escolher lead");
+  liga("Escolher lead", "Decidir outbound");
+  liga("Decidir outbound", "Vai enviar?");
+  liga("Vai enviar?", "Esperar (2-8 min)", 0);
+  liga("Esperar (2-8 min)", "Separar mensagens");
+  liga("Separar mensagens", "Pausa entre mensagens");
+  liga("Pausa entre mensagens", "Enviar pela Evolution");
+  liga("Vai enviar?", "Montar registro", 1);
+  liga("Enviar pela Evolution", "Montar registro");
+  liga("Montar registro", "Gravar no log");
+
+  return {
+    name: "Bot de Plantão (outbound: lead novo no funil)",
+    nodes: nos,
+    connections: lig,
+    settings: { executionOrder: "v1" },
+    pinData: {},
+  };
+}
+
+/**
+ * Fluxo 4 - follow-up da manha ("bom dia" das 7h45).
+ *
+ * Elen (03/12/2026). Acorda de 15 em 15 min; quem segura a hora e o motor,
+ * em BRT. So a batida das 7h45 passa pela trava `naJanelaDoBomDia`.
+ */
+function montarFollowUpManha() {
+  seq = 0;
+  const nos = [];
+  const lig = {};
+  const liga = (de, para, saida = 0) => {
+    lig[de] = lig[de] || { main: [] };
+    while (lig[de].main.length <= saida) lig[de].main.push([]);
+    lig[de].main[saida].push({ node: para, type: "main", index: 0 });
+  };
+
+  nos.push(
+    no(
+      "A cada 15 min (manha)",
+      "n8n-nodes-base.scheduleTrigger",
+      1.2,
+      { rule: { interval: [{ field: "minutes", minutesInterval: 15 }] } },
+      [0, 300],
+    ),
+  );
+  nos.push(
+    http(
+      "Buscar quem nao respondeu",
+      {
+        method: "POST",
+        url: "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_followup_manha",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+        },
+        options: { response: { response: { neverError: true } } },
+      },
+      [220, 300],
+    ),
+  );
+  nos.push(code("Escolher pendente", ESCOLHER_PENDENTE, [440, 300]));
+  nos.push(code("Decidir bom dia", DECIDIR_BOM_DIA, [660, 300]));
+  nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [880, 300]));
+  nos.push(
+    no(
+      "Esperar (2-8 min)",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
+      [1100, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
+  nos.push(
+    no(
+      "Pausa entre mensagens",
+      "n8n-nodes-base.wait",
+      1.1,
+      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      [1540, 200],
+      { webhookId: id("wh") },
+    ),
+  );
+  // Vai pela Evolution, como o outbound: parte destes contatos nasceu la e
+  // pode nao ter conversation_id gravado no log.
+  nos.push(
+    http(
+      "Enviar pela Evolution",
+      {
+        method: "POST",
+        url: "={{ $env.EVOLUTION_URL }}/message/sendText/{{ $json.instancia }}",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: "={{ $env.EVOLUTION_API_KEY }}" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody:
+          "={{ JSON.stringify({ number: $json.telefone, text: $json.texto }) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [1760, 200],
+    ),
+  );
+  nos.push(code("Montar registro", GRAVAR, [1100, 420]));
+  nos.push(
+    http(
+      "Gravar no log",
+      {
+        method: "POST",
+        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "apikey", value: CHAVE },
+            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
+            { name: "Prefer", value: "return=minimal" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: "={{ JSON.stringify($json) }}",
+        options: { response: { response: { neverError: true } } },
+      },
+      [1320, 420],
+    ),
+  );
+
+  liga("A cada 15 min (manha)", "Buscar quem nao respondeu");
+  liga("Buscar quem nao respondeu", "Escolher pendente");
+  liga("Escolher pendente", "Decidir bom dia");
+  liga("Decidir bom dia", "Vai enviar?");
+  liga("Vai enviar?", "Esperar (2-8 min)", 0);
+  liga("Esperar (2-8 min)", "Separar mensagens");
+  liga("Separar mensagens", "Pausa entre mensagens");
+  liga("Pausa entre mensagens", "Enviar pela Evolution");
+  liga("Vai enviar?", "Montar registro", 1);
+  liga("Enviar pela Evolution", "Montar registro");
+  liga("Montar registro", "Gravar no log");
+
+  return {
+    name: "Bot de Plantao (bom dia das 7h45)",
+    nodes: nos,
+    connections: lig,
+    settings: { executionOrder: "v1" },
+    pinData: {},
+  };
+}
+await mkdir(SAIDA_DIR, { recursive: true });
+const saidas = [
+  ["workflow-fase1-sem-ia.json", montar(false)],
+  ["workflow-fase2-com-ia.json", montar(true)],
+  ["workflow-outbound-lead-novo.json", montarOutbound()],
+  ["workflow-followup-manha.json", montarFollowUpManha()],
+];
+for (const [arquivo, wf] of saidas) {
+  await writeFile(path.join(SAIDA_DIR, arquivo), JSON.stringify(wf, null, 2), "utf8");
+  console.log(`${arquivo}: ${wf.nodes.length} nós`);
+}
+console.log("\nImporte como fluxo NOVO. Rode em 'Execute workflow' antes de ativar.");
+console.log("O modo sombra vem LIGADO (Normalizar entrada -> modoSombra: true).");

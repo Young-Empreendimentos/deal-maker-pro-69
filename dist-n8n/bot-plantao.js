@@ -1,0 +1,832 @@
+/* ============================================================
+ * BOT DE PLANTÃO — bloco gerado. NÃO EDITAR AQUI.
+ *
+ * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
+ * Gerado por: node scripts/build-n8n-bot.mjs
+ * Gerado em: 03/12/2026, 09:47:52 (BRT)
+ *
+ * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
+ * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
+ * Depois do bloco, use:
+ *
+ *   const d = BotPlantao.decidir({
+ *     consultora: "diego",
+ *     mensagemDoLead: $json.mensagem,
+ *     nomeCliente: $json.nome,
+ *     consultoraJaRespondeu: $json.ja_respondeu,
+ *     mensagensJaEnviadas: $json.enviadas || 0,
+ *   });
+ *   return [{ json: d }];
+ *
+ * d.acao = "calar" | "enviar"
+ * d.mensagens  -> array de textos já validados
+ * d.atrasoSeg  -> quanto esperar antes de enviar (2 a 8 min)
+ * ============================================================ */
+var BotPlantao = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // src/lib/botPlantao/n8nEntry.ts
+  var n8nEntry_exports = {};
+  __export(n8nEntry_exports, {
+    BotPlantao: () => BotPlantao,
+    LIMITE_MENSAGENS_POR_CONVERSA: () => LIMITE_MENSAGENS_POR_CONVERSA,
+    concluir: () => concluir,
+    decidirBomDia: () => decidirBomDia,
+    decidirSemIA: () => decidirSemIA,
+    preparar: () => preparar
+  });
+
+  // src/lib/botPlantao/frases.ts
+  var FRASES = {
+    /* --- Modalidade de financiamento: pode falar, porque não tem número --- */
+    /** Gancho de conversa. Pode ser usado sem o cliente ter perguntado. */
+    modalidade_pergunta: "Voc\xEA j\xE1 conhece nossa modalidade de financiamento direto com a incorporadora?",
+    modalidade_boleto: "Um financiamento onde \xE9 pago atrav\xE9s de boleto",
+    modalidade_sem_burocracia: "Sobre o nosso financiamento, por ser realizado direto com a empresa, n\xE3o h\xE1 burocracia: voc\xEA n\xE3o precisa passar por an\xE1lise de cr\xE9dito ou comprova\xE7\xE3o de renda.",
+    /* --- Saídas padrão --- */
+    /** Qualquer pergunta de preço, parcela, desconto ou simulação. */
+    sem_valor_so_no_escritorio: "A simula\xE7\xE3o certinha eu s\xF3 consigo rodar no sistema do escrit\xF3rio. Amanh\xE3 cedo eu te mando algumas propostas, que horas fica bom pra ti?",
+    duvida_tecnica_amanha: "Boa pergunta! Te explico direitinho amanh\xE3, posso te chamar de manh\xE3?",
+    limite_de_mensagens: "Vou te responder certinho logo cedo, combinado?",
+    visita_fora_do_horario: "Consigo verificar um hor\xE1rio especial pra ti. Deixa eu confirmar com a equipe e te retorno amanh\xE3 cedo pra fechar, pode ser?",
+    visita_domingo: "No domingo n\xE3o temos atendimento. Consigo te receber no s\xE1bado ou na segunda, qual fica melhor?",
+    /* --- Follow-up da manhã (7h45), para quem não respondeu no plantão --- */
+    /**
+     * ✅ Elen (03/12/2026). É a única frase do bot que OFERECE simulação, e por
+     * isso ela é fixa: quem roda a simulação é a consultora, no escritório. O bot
+     * só abre a porta. Nenhum número sai daqui.
+     */
+    bom_dia_retomada: "Daqui a pouco chego no escrit\xF3rio. Quer que eu fa\xE7a uma simula\xE7\xE3o do financiamento pra ti, ou prefere uma proposta \xE0 vista?"
+  };
+  function frase(chave) {
+    return FRASES[chave];
+  }
+  function ehFraseAprovada(texto) {
+    const t = texto.trim();
+    return Object.values(FRASES).some((f) => f.trim() === t);
+  }
+
+  // src/lib/botPlantao/estilo.ts
+  var MAX_CHARS = 220;
+  var ALVO_CHARS = 120;
+  var MAX_MENSAGENS = 2;
+  var MAX_CHARS_RAJADA = 320;
+  var MAX_FRASES = 4;
+  var MAX_EMOJIS = 1;
+  var DINHEIRO = [
+    /R\$/i,
+    /\b\d{1,3}(\.\d{3})+(,\d{2})?\b/,
+    // 2.000  /  180.000,00
+    /\b\d+,\d{2}\b/,
+    // 400,00
+    /\b\d+\s*(mil|reais)\b/i,
+    /\b\d+\s*%/,
+    /\b\d+\s*x\b/i,
+    // 180x
+    /\b(entrada|parcela|parcelas|prestaç|desconto|juros|sinal|price|sac)\b/i,
+    /\bsimula(r|ç|cao|ção)/i,
+    /\bvalor(es)?\b/i,
+    /\bpreç/i,
+    /\bcusta\b/i,
+    /\bquanto\s+(fica|sai|custa)\b/i
+  ];
+  var MODALIDADE = /\b(financiament\w*|financiad\w*|boleto|an[áa]lise\s+de\s+cr[ée]dito|comprova[çc][ãa]o\s+de\s+renda|incorporadora)\b/i;
+  var TEM_ALGARISMO = /\d/;
+  var ASSUNTO_PROIBIDO = [
+    /\breserv(a|ar|ado|amos)\b/i,
+    /\bdisponibilidade\s+de\s+lote/i,
+    /\blote\s*\d/i,
+    // "lote 14"
+    /\bquadra\s*\d/i,
+    /\bescritura/i,
+    /\bcontrato/i,
+    /\bjur[ií]dic/i,
+    /\bcart[óo]rio/i,
+    /\bprazo\s+(da|de)\s+obra/i,
+    /\bentrega\s+da\s+obra/i,
+    /\bmatr[íi]cula/i,
+    /\bfinanciar\b/i
+  ];
+  var FRASE_DE_IA = [
+    /\bentendo\s+(perfeitamente|completamente)\b/i,
+    /\bcompreendo\s+perfeitamente\b/i,
+    /\bn[ãa]o\s+hesite\b/i,
+    /\bestou\s+(aqui\s+)?(para|à\s+disposiç[ãa]o)\s+(te\s+)?(ajudar|auxiliar)\b/i,
+    /\bcomo\s+posso\s+(te\s+)?(ajudar|auxiliar)/i,
+    /\bem\s+que\s+posso\s+(te\s+)?(ajudar|auxiliar)/i,
+    /\b(vale|important[e])\s+(ressaltar|lembrar|destacar|mencionar)\b/i,
+    /\bespero\s+ter\s+ajudado\b/i,
+    /\bsinta-se\s+[àa]\s+vontade\b/i,
+    /\batenciosamente\b/i,
+    /\bcordialmente\b/i,
+    /\bprimeiramente\b/i,
+    /\bademais\b/i,
+    /\bportanto,/i,
+    /\bress?alto\s+que\b/i,
+    /\b[óo]tima\s+pergunta\b/i,
+    /\bfico\s+feliz\s+em\s+saber\b/i,
+    /\bagrade[çc]o\s+imensamente\b/i,
+    /\bprezad[oa]\b/i,
+    /\bserei\s+breve\b/i,
+    /\bem\s+resumo\b/i,
+    /\bpor\s+fim,/i,
+    /\bvamos\s+l[áa]!/i,
+    /\bconte\s+comigo\b/i
+  ];
+  var PLACEHOLDER = /\[[^\]]{2,30}\]|\{\{?[^}]{2,30}\}?\}|<[a-z_]{3,20}>/i;
+  var LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|br|net|org)\b/i;
+  var TRAVESSAO = /[—–]/;
+  var MARCACAO = /(\*\*|__|^\s*[-•*]\s+|\n\s*[-•*]\s+|^\s*\d+[.)]\s+|\n\s*\d+[.)]\s+)/;
+  function normalizar(texto) {
+    return texto.replace(/\r/g, "").replace(/[""]/g, '"').replace(/['']/g, "'").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").split("\n").map((l) => l.trim()).join("\n").trim();
+  }
+  function contarEmojis(texto) {
+    const m = texto.match(/\p{Extended_Pictographic}/gu);
+    return m ? m.length : 0;
+  }
+  function contarFrases(texto) {
+    const partes = texto.split(/[.!?]+(?=\s|$)|\n+/).map((p) => p.trim()).filter((p) => p.length > 2);
+    return Math.max(1, partes.length);
+  }
+  function validarUma(texto, indice) {
+    const r = [];
+    const push = (motivo, detalhe) => r.push({ motivo, detalhe, indice });
+    if (!texto || texto.trim().length === 0) {
+      push("vazia", "mensagem vazia");
+      return r;
+    }
+    if (texto.length > MAX_CHARS) {
+      push("longa_demais", `${texto.length} caracteres (limite ${MAX_CHARS})`);
+    }
+    if (TRAVESSAO.test(texto)) {
+      push("travessao", "usou travess\xE3o (\u2014 ou \u2013)");
+    }
+    if (MARCACAO.test(texto)) {
+      push("marcacao", "usou negrito, lista ou numera\xE7\xE3o");
+    }
+    if (LINK.test(texto)) {
+      push("link", "mensagem cont\xE9m link");
+    }
+    if (PLACEHOLDER.test(texto)) {
+      push("placeholder", "sobrou placeholder do prompt");
+    }
+    const emojis = contarEmojis(texto);
+    if (emojis > MAX_EMOJIS) {
+      push("emoji_demais", `${emojis} emojis (limite ${MAX_EMOJIS})`);
+    }
+    const frases = contarFrases(texto);
+    if (frases > MAX_FRASES) {
+      push("frases_demais", `${frases} frases (limite ${MAX_FRASES})`);
+    }
+    if (ehFraseAprovada(texto)) return r;
+    for (const re of DINHEIRO) {
+      if (re.test(texto)) {
+        push("dinheiro", `falou de dinheiro: ${re.source}`);
+        break;
+      }
+    }
+    if (MODALIDADE.test(texto) && TEM_ALGARISMO.test(texto)) {
+      push("dinheiro", "falou de financiamento com n\xFAmero");
+    }
+    for (const re of ASSUNTO_PROIBIDO) {
+      if (re.test(texto)) {
+        push("assunto_proibido", `assunto do consultor: ${re.source}`);
+        break;
+      }
+    }
+    for (const re of FRASE_DE_IA) {
+      if (re.test(texto)) {
+        push("frase_de_ia", `frase de IA: ${re.source}`);
+        break;
+      }
+    }
+    return r;
+  }
+  function validar(mensagens) {
+    const norm = mensagens.map(normalizar).filter((m) => m.length > 0);
+    const reprovas = [];
+    if (norm.length === 0) {
+      return {
+        ok: false,
+        mensagens: norm,
+        reprovas: [{ motivo: "vazia", detalhe: "nada para enviar", indice: 0 }]
+      };
+    }
+    if (norm.length > MAX_MENSAGENS) {
+      reprovas.push({
+        motivo: "mensagens_demais",
+        detalhe: `${norm.length} mensagens (limite ${MAX_MENSAGENS})`,
+        indice: 0
+      });
+    }
+    const total = norm.reduce((s, m) => s + m.length, 0);
+    if (total > MAX_CHARS_RAJADA) {
+      reprovas.push({
+        motivo: "rajada_longa_demais",
+        detalhe: `${total} caracteres somados (limite ${MAX_CHARS_RAJADA})`,
+        indice: 0
+      });
+    }
+    norm.forEach((m, i) => reprovas.push(...validarUma(m, i)));
+    return { ok: reprovas.length === 0, mensagens: norm, reprovas };
+  }
+  function resumirReprovas(reprovas) {
+    if (reprovas.length === 0) return "ok";
+    return reprovas.map((r) => `#${r.indice} ${r.motivo}: ${r.detalhe}`).join(" | ");
+  }
+
+  // src/lib/botPlantao/janela.ts
+  var TZ = "America/Sao_Paulo";
+  function emBRT(quando = /* @__PURE__ */ new Date()) {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      weekday: "short"
+    });
+    const p = Object.fromEntries(
+      fmt.formatToParts(quando).map((x) => [x.type, x.value])
+    );
+    const mapa = {
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+      Sun: 7
+    };
+    return {
+      hora: Number(p.hour) % 24,
+      minuto: Number(p.minute),
+      diaSemana: mapa[p.weekday] ?? 1,
+      data: `${p.year}-${p.month}-${p.day}`
+    };
+  }
+  function botPodeFalar(quando = /* @__PURE__ */ new Date()) {
+    const { hora, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return true;
+    if (hora >= 18 || hora < 8) return true;
+    if (hora === 12) return true;
+    return false;
+  }
+  function motivoDaJanela(quando = /* @__PURE__ */ new Date()) {
+    const { hora, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return "domingo, sem expediente";
+    if (hora >= 18 || hora < 8) return "fora do expediente (18h-8h)";
+    if (hora === 12) return "hor\xE1rio de almo\xE7o (12h-13h)";
+    return "expediente: o consultor atende";
+  }
+  var VISITA_HORA_INICIO = 8;
+  var VISITA_HORA_FIM = 18;
+  function avaliarVisita(quandoVisita) {
+    const { hora, diaSemana } = emBRT(quandoVisita);
+    if (diaSemana === 7) return { tipo: "oferece_outro_dia", motivo: "domingo" };
+    if (hora < VISITA_HORA_INICIO || hora >= VISITA_HORA_FIM) {
+      return { tipo: "encaminha", motivo: "fora_do_horario" };
+    }
+    return { tipo: "confirma" };
+  }
+  var ATRASO_MIN_SEG = 120;
+  var ATRASO_MAX_SEG = 480;
+  function atrasoDeRespostaSeg(aleatorio = Math.random) {
+    const faixa = ATRASO_MAX_SEG - ATRASO_MIN_SEG;
+    return Math.round(ATRASO_MIN_SEG + aleatorio() * faixa);
+  }
+  function atrasoEntreMensagensSeg(texto) {
+    const porCaractere = 0.08;
+    return Math.min(25, Math.max(4, Math.round(texto.length * porCaractere)));
+  }
+
+  // src/lib/botPlantao/abertura.ts
+  var PERSONAS = {
+    luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br" },
+    helen: { nome: "Helen", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br" },
+    joana: { nome: "Joana", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br" },
+    andreza: { nome: "Andreza", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br" },
+    diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br" },
+    bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br" }
+  };
+  var PERSONA_POR_INBOX = {
+    3: "helen",
+    4: "joana",
+    5: "andreza",
+    // caixa "Comercial Erico"
+    11: "diego",
+    15: "bernardo",
+    17: "luciane"
+  };
+  function personaDaInbox(inboxId) {
+    const chave = PERSONA_POR_INBOX[inboxId];
+    return chave ? PERSONAS[chave] : void 0;
+  }
+  function saudacao(quando = /* @__PURE__ */ new Date()) {
+    const { hora } = emBRT(quando);
+    if (hora >= 18 || hora < 5) return "Boa noite";
+    if (hora < 13) return "Bom dia";
+    return "Boa tarde";
+  }
+  function primeiraMensagem(nomeCliente, quando = /* @__PURE__ */ new Date()) {
+    const s = saudacao(quando);
+    const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
+    return `${cumprimento}
+Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
+  }
+  function segundaMensagem(p) {
+    return `Eu sou ${p.artigo} ${p.nome}, recebi o seu cadastro de interesse nos terrenos do ${p.tipo} ${p.empreendimento}, para darmos andamento em seu atendimento. Gostaria de saber se j\xE1 visitou o ${p.tipo} ou se conhece a localiza\xE7\xE3o?\u{1F60A}`;
+  }
+  function abertura(p, nomeCliente, quando = /* @__PURE__ */ new Date()) {
+    return [primeiraMensagem(nomeCliente, quando), segundaMensagem(p)];
+  }
+  var SINAIS_DE_ANUNCIO = [
+    /\ban[úu]ncio\b/i,
+    /\bfb\.me\b|facebook\.com|l\.facebook|instagram\.com/i,
+    /\b(vi|achei|encontrei)\s+(no|pelo|na)\s+(face|facebook|insta|instagram)\b/i,
+    /\bpatrocinad/i,
+    /\bfale\s+com\s+um\s+consultor\b/i
+    // texto do card do anúncio
+  ];
+  function veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta = false) {
+    if (referralDoMeta) return true;
+    return SINAIS_DE_ANUNCIO.some((re) => re.test(primeiraMensagemDoLead));
+  }
+  function segundaMensagemComAnuncio(p) {
+    return `Eu sou ${p.artigo} ${p.nome}, do ${p.tipo} ${p.empreendimento}, que bom que voc\xEA chegou pelo nosso an\xFAncio! Gostaria de saber se j\xE1 visitou o ${p.tipo} ou se conhece a localiza\xE7\xE3o?\u{1F60A}`;
+  }
+  function aberturaAdaptativa(p, opcoes = {}) {
+    const { nomeCliente, primeiraMensagemDoLead, referralDoMeta, quando } = opcoes;
+    const agora = quando ?? /* @__PURE__ */ new Date();
+    if (primeiraMensagemDoLead && veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta)) {
+      const s = saudacao(agora);
+      const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
+      return [cumprimento, segundaMensagemComAnuncio(p)];
+    }
+    return abertura(p, nomeCliente, agora);
+  }
+  function podeIniciarConversa(quando = /* @__PURE__ */ new Date()) {
+    const { hora } = emBRT(quando);
+    if (hora >= 18 && hora < 22) return true;
+    if (hora === 7) return true;
+    if (hora === 12) return true;
+    return false;
+  }
+
+  // src/lib/botPlantao/prompt.ts
+  var EXEMPLOS_REAIS = [
+    "Certo, qual sua disponibilidade para realizar uma visita?",
+    "Perfeito, posso te esperar aqui no nosso escrit\xF3rio qual horario?",
+    "Certo Ari, \xF3timo, qual dia posso agendar para te receber aqui no empreendimento ?",
+    "Claro, Marcos. \xC9 importante vir conhecer o empreendimento, voc\xEA tem disponibilidade para vir essa semana?",
+    "Seria interessante voc\xEA vir conhecer o bairro e as op\xE7\xF5es dispon\xEDveis, assim montamos uma proposta que fa\xE7a sentido para voc\xEA. Qual sua disponibilidade essa semana?",
+    "Pode ser sim, Debora. Podemos agendar para semana que vem, qual dia e hor\xE1rio voc\xEA consegue vir?",
+    "Bom dia Jeferson, tudo bem?\nQue bom que gostou, para darmos continuidade como est\xE1 a sua disponibilidade realizar uma visita?",
+    "Pode me responder a hora que ficar melhor"
+  ];
+  function promptDeSistema(ctx) {
+    const p = ctx.persona;
+    const artigo = p.artigo === "a" ? "a consultora" : "o consultor";
+    return `Voc\xEA escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
+
+\xC9 fora do hor\xE1rio de expediente. Seu \xFAnico objetivo \xE9 manter o interesse do cliente e marcar uma visita. Voc\xEA N\xC3O vende, N\xC3O negocia e N\xC3O simula nada.
+
+COMO ESCREVER (regra mais importante):
+- MUITO curto. Mire em ${ALVO_CHARS} caracteres. Nunca passe de ${MAX_CHARS}.
+- No m\xE1ximo ${MAX_MENSAGENS} mensagens por vez, e no m\xE1ximo 1 pergunta.
+- Jeito de falar de WhatsApp, simples e direto. Pode usar "tu" ou "voc\xEA".
+- No m\xE1ximo 1 emoji, e s\xF3 quando couber (\u{1F60A} \u{1F601} s\xE3o os usados).
+- PROIBIDO: travess\xE3o (\u2014 ou \u2013), negrito, listas, t\xF3picos, links.
+- PROIBIDO soar como atendimento formal ou como rob\xF4. Nunca escreva
+  "entendo perfeitamente", "fico feliz em ajudar", "em que posso ajudar",
+  "n\xE3o hesite", "vale ressaltar", "atenciosamente", "primeiramente".
+- Chame o cliente pelo nome quando souber.
+
+\xC9 ASSIM QUE SE ESCREVE (mensagens reais das consultoras):
+${EXEMPLOS_REAIS.map((e) => `- ${e.replace(/\n/g, " / ")}`).join("\n")}
+
+O QUE VOC\xCA NUNCA PODE FAZER:
+- Falar QUALQUER valor: pre\xE7o, entrada, parcela, desconto, juros, porcentagem, prazo.
+- Fazer ou prometer simula\xE7\xE3o, proposta pronta ou c\xE1lculo.
+- Reservar lote, falar de disponibilidade de lote, contrato, escritura ou prazo de obra.
+- Inventar qualquer informa\xE7\xE3o sobre o empreendimento. Se n\xE3o souber, n\xE3o fale.
+
+SE PERGUNTAREM DE VALOR, PARCELA OU SIMULA\xC7\xC3O, responda exatamente:
+"${FRASES.sem_valor_so_no_escritorio}"
+
+SE PERGUNTAREM ALGO T\xC9CNICO que voc\xEA n\xE3o sabe, responda exatamente:
+"${FRASES.duvida_tecnica_amanha}"
+
+SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
+Use estas frases exatas, sem mudar nenhuma palavra:
+- "${FRASES.modalidade_pergunta}"
+- "${FRASES.modalidade_boleto}"
+- "${FRASES.modalidade_sem_burocracia}"
+
+AGENDAMENTO:
+- Visita \xE9 de segunda a s\xE1bado, das 8h \xE0s 18h. Domingo n\xE3o h\xE1 atendimento.
+- Se o cliente aceitar um hor\xE1rio dentro disso, confirme com alegria e seja breve.
+- Se pedir hor\xE1rio fora disso, n\xE3o recuse. Responda exatamente:
+  "${FRASES.visita_fora_do_horario}"
+- Se pedir domingo, responda exatamente:
+  "${FRASES.visita_domingo}"
+
+RESPONDA S\xD3 COM JSON, neste formato, sem mais nada:
+{"mensagens":["primeira","segunda opcional"],"visita":null}
+
+Se, e somente se, o cliente tiver dito um dia e hor\xE1rio para visitar, preencha
+"visita" com o instante que voc\xEA entendeu, assim:
+{"mensagens":["..."],"visita":{"dataISO":"2026-12-04T10:00:00-03:00","trechoDoCliente":"pode ser quinta \xE0s 10"}}
+N\xE3o invente hor\xE1rio: se o cliente n\xE3o disse, deixe "visita":null.
+Quem confirma a visita \xE9 o sistema, n\xE3o voc\xEA.`;
+  }
+  function promptDeConversa(ctx) {
+    const linhas = ctx.historico.map(
+      (h) => `${h.de === "cliente" ? "Cliente" : ctx.persona.nome}: ${h.texto}`
+    );
+    const extra = ctx.instrucaoExtra ? `
+
+(${ctx.instrucaoExtra})` : "";
+    const nome = ctx.nomeCliente ? `
+
+O cliente se chama ${ctx.nomeCliente}.` : "";
+    return `Conversa at\xE9 agora:
+${linhas.join("\n")}${nome}${extra}
+
+Escreva a pr\xF3xima mensagem.`;
+  }
+  function lerRespostaDaIA(bruto) {
+    const vazio = { mensagens: [], visita: null };
+    if (!bruto) return vazio;
+    const semCerca = bruto.replace(/```(?:json)?/gi, "").trim();
+    const inicio = semCerca.indexOf("{");
+    const fim = semCerca.lastIndexOf("}");
+    if (inicio >= 0 && fim > inicio) {
+      try {
+        const obj = JSON.parse(semCerca.slice(inicio, fim + 1));
+        const mensagens = Array.isArray(obj?.mensagens) ? obj.mensagens.filter((m) => typeof m === "string" && m.trim()) : typeof obj?.mensagem === "string" ? [obj.mensagem] : [];
+        let visita = null;
+        if (obj?.visita && typeof obj.visita?.dataISO === "string") {
+          visita = {
+            dataISO: obj.visita.dataISO,
+            trechoDoCliente: typeof obj.visita.trechoDoCliente === "string" ? obj.visita.trechoDoCliente : void 0
+          };
+        }
+        return { mensagens, visita };
+      } catch {
+      }
+    }
+    return semCerca ? { mensagens: [semCerca], visita: null } : vazio;
+  }
+
+  // src/lib/botPlantao/agendamento.ts
+  var DIAS = [
+    "segunda-feira",
+    "ter\xE7a-feira",
+    "quarta-feira",
+    "quinta-feira",
+    "sexta-feira",
+    "s\xE1bado",
+    "domingo"
+  ];
+  function porExtenso(quandoISO) {
+    const d = new Date(quandoISO);
+    const { hora, minuto, diaSemana, data } = emBRT(d);
+    const [, mes, dia] = data.split("-");
+    const hhmm = minuto === 0 ? `${hora}h` : `${hora}h${String(minuto).padStart(2, "0")}`;
+    return `${DIAS[diaSemana - 1]}, ${dia}/${mes} \xE0s ${hhmm}`;
+  }
+  function agendar(visita, dados) {
+    const quando = new Date(visita.dataISO);
+    if (Number.isNaN(quando.getTime())) {
+      return { situacao: "invalida", motivo: `data n\xE3o entendida: ${visita.dataISO}` };
+    }
+    const agoraMs = dados.agoraMs ?? Date.now();
+    if (quando.getTime() < agoraMs - 60 * 60 * 1e3) {
+      return { situacao: "invalida", motivo: "data no passado" };
+    }
+    const avaliacao = avaliarVisita(quando);
+    const quem = dados.nomeCliente ?? "o cliente";
+    const extenso = porExtenso(visita.dataISO);
+    if (avaliacao.tipo === "oferece_outro_dia") {
+      return { situacao: "domingo", mensagem: frase("visita_domingo") };
+    }
+    if (avaliacao.tipo === "encaminha") {
+      return {
+        situacao: "encaminhada",
+        mensagem: frase("visita_fora_do_horario"),
+        email: montarEmail({
+          ...dados,
+          titulo: "Pedido de hor\xE1rio especial",
+          linha: `${quem} pediu visita ${extenso}, fora do hor\xE1rio de atendimento.`,
+          acao: "Precisa da sua confirma\xE7\xE3o. O bot disse que voc\xEA retorna de manh\xE3.",
+          visita
+        })
+      };
+    }
+    return {
+      situacao: "confirmada",
+      quandoISO: visita.dataISO,
+      mensagem: mensagemDeConfirmacao(dados.persona, dados.nomeCliente, quando),
+      email: montarEmail({
+        ...dados,
+        titulo: "Visita agendada pelo plant\xE3o",
+        linha: `${quem} confirmou visita ${extenso}.`,
+        acao: "J\xE1 est\xE1 confirmado com o cliente. Confira sua agenda.",
+        visita
+      })
+    };
+  }
+  function mensagemDeConfirmacao(p, nomeCliente, quando) {
+    const { hora, minuto, diaSemana } = emBRT(quando);
+    const hhmm = minuto === 0 ? `${hora}h` : `${hora}h${String(minuto).padStart(2, "0")}`;
+    const dia = DIAS[diaSemana - 1].replace("-feira", "");
+    const nome = nomeCliente ? ` ${nomeCliente}` : "";
+    const onde = p.tipo === "bairro" ? "no bairro" : "no loteamento";
+    return `Perfeito${nome}! Fica agendado para ${dia} \xE0s ${hhmm}, vou te esperar ${onde} \u{1F60A}`;
+  }
+  function montarEmail(d) {
+    const quem = d.nomeCliente ?? "(nome n\xE3o informado)";
+    const linhas = [
+      d.linha,
+      "",
+      `Cliente: ${quem}`,
+      `Telefone: ${d.telefone ?? "(n\xE3o informado)"}`,
+      `Empreendimento: ${d.persona.empreendimento}`,
+      `Hor\xE1rio: ${porExtenso(d.visita.dataISO)}`
+    ];
+    if (d.visita.trechoDoCliente) {
+      linhas.push(`O cliente disse: "${d.visita.trechoDoCliente}"`);
+    }
+    if (d.linkConversa) linhas.push(`Conversa: ${d.linkConversa}`);
+    linhas.push("", d.acao, "", "\u2014 Plant\xE3o autom\xE1tico do comercial");
+    return {
+      assunto: `[Plant\xE3o] ${d.titulo} \u2014 ${quem} (${d.persona.empreendimento})`,
+      corpo: linhas.join("\n")
+    };
+  }
+
+  // src/lib/botPlantao/outbound.ts
+  var MINUTOS_AINDA_QUENTE = 30;
+  function faixaDe(quando = /* @__PURE__ */ new Date()) {
+    const { hora } = emBRT(quando);
+    if (hora >= 18 || hora < 5) return "noite";
+    if (hora < 12) return "manha";
+    if (hora === 12) return "almoco";
+    return "tarde";
+  }
+  function horaCivilizada(quando) {
+    const { hora } = emBRT(quando);
+    return hora >= 18 && hora < 22 || hora === 7 || hora === 12;
+  }
+  function podeChamarLead(minutosDesdeCadastro, quando = /* @__PURE__ */ new Date()) {
+    if (!botPodeFalar(quando)) {
+      return { pode: false, motivo: "fora da janela do bot" };
+    }
+    if (minutosDesdeCadastro <= MINUTOS_AINDA_QUENTE) {
+      return {
+        pode: true,
+        motivo: `cadastrou h\xE1 ${Math.max(0, Math.round(minutosDesdeCadastro))} min, ainda est\xE1 no celular`
+      };
+    }
+    if (horaCivilizada(quando)) {
+      return { pode: true, motivo: "lead da fila, em hora de abordar" };
+    }
+    return {
+      pode: false,
+      motivo: `cadastrou h\xE1 ${Math.round(minutosDesdeCadastro)} min e agora \xE9 madrugada: espera as 7h`
+    };
+  }
+
+  // src/lib/botPlantao/followup.ts
+  var BOM_DIA_HORA = 7;
+  var BOM_DIA_MINUTO_INICIO = 40;
+  var INTERVALO_MIN_MINUTOS = 60;
+  function naJanelaDoBomDia(quando = /* @__PURE__ */ new Date()) {
+    const { hora, minuto, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return false;
+    return hora === BOM_DIA_HORA && minuto >= BOM_DIA_MINUTO_INICIO;
+  }
+  function devoMandarBomDia(e, quando = /* @__PURE__ */ new Date()) {
+    if (!naJanelaDoBomDia(quando)) {
+      const { diaSemana } = emBRT(quando);
+      if (diaSemana === 7) return { deve: false, motivo: "domingo: o escrit\xF3rio n\xE3o abre" };
+      return { deve: false, motivo: "fora da janela do bom dia (7h40-8h)" };
+    }
+    if (e.jaMandouBomDia) {
+      return { deve: false, motivo: "j\xE1 mandei o bom dia para este contato" };
+    }
+    if (e.leadRespondeu) {
+      return { deve: false, motivo: "o cliente respondeu: a consultora assume" };
+    }
+    if (e.minutosDesdeUltimaDoBot < INTERVALO_MIN_MINUTOS) {
+      return {
+        deve: false,
+        motivo: `falei h\xE1 ${Math.round(e.minutosDesdeUltimaDoBot)} min: cedo demais para insistir`
+      };
+    }
+    return { deve: true, motivo: "falou no plant\xE3o, n\xE3o respondeu, e o dia come\xE7ou" };
+  }
+  function mensagensDeBomDia(nomeCliente) {
+    const nome = primeiroNome(nomeCliente);
+    return [
+      nome ? `Bom dia, ${nome}! \u{1F603}` : "Bom dia! \u{1F603}",
+      frase("bom_dia_retomada")
+    ];
+  }
+  function primeiroNome(nome) {
+    if (!nome) return void 0;
+    const p = nome.trim().split(/\s+/)[0];
+    if (!p || p.length < 2 || /\d/.test(p)) return void 0;
+    return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+  }
+
+  // src/lib/botPlantao/n8nEntry.ts
+  var LIMITE_MENSAGENS_POR_CONVERSA = 6;
+  function preparar(e) {
+    const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
+    if (!botPodeFalar(agora)) {
+      return { etapa: "calar", motivo: motivoDaJanela(agora) };
+    }
+    if (e.consultoraJaRespondeu) {
+      return { etapa: "calar", motivo: "a consultora j\xE1 atende este contato" };
+    }
+    const persona = PERSONAS[e.consultora];
+    if (!persona) {
+      return { etapa: "calar", motivo: `sem persona para "${e.consultora}"` };
+    }
+    const jaEnviadas = e.mensagensJaEnviadas ?? 0;
+    if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
+      return {
+        etapa: "responder",
+        decisao: montar(e, [frase("limite_de_mensagens")], "frase_fixa")
+      };
+    }
+    if (jaEnviadas === 0) {
+      if (!e.mensagemDoLead) {
+        const av = podeChamarLead(e.minutosDesdeCadastro ?? Infinity, agora);
+        if (!av.pode) return { etapa: "calar", motivo: av.motivo };
+      }
+      const mensagens = aberturaAdaptativa(persona, {
+        nomeCliente: e.nomeCliente,
+        primeiraMensagemDoLead: e.mensagemDoLead,
+        referralDoMeta: e.referralDoMeta,
+        quando: agora
+      });
+      return { etapa: "responder", decisao: montar(e, mensagens, "abertura") };
+    }
+    const ctx = {
+      persona,
+      nomeCliente: e.nomeCliente,
+      historico: e.historico ?? [],
+      jaEnviadas
+    };
+    return {
+      etapa: "perguntar_ia",
+      promptSistema: promptDeSistema(ctx),
+      promptConversa: promptDeConversa(ctx)
+    };
+  }
+  function concluir(e, brutoDaIA) {
+    const persona = PERSONAS[e.consultora];
+    if (!persona) {
+      return calar(e, `sem persona para "${e.consultora}"`);
+    }
+    const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
+    if (visita) {
+      const r2 = agendar(visita, {
+        persona,
+        nomeCliente: e.nomeCliente,
+        telefone: e.telefone,
+        linkConversa: e.linkConversa,
+        agoraMs: e.agoraISO ? new Date(e.agoraISO).getTime() : void 0
+      });
+      if (r2.situacao === "confirmada") {
+        const d = montar(e, [r2.mensagem], "confirmacao_visita");
+        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d.visitaConfirmadaISO = r2.quandoISO;
+        d.log = `${d.log} | visita ${porExtenso(r2.quandoISO)}`;
+        return d;
+      }
+      if (r2.situacao === "encaminhada") {
+        const d = montar(e, [r2.mensagem], "frase_fixa");
+        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d.log = `${d.log} | hor\xE1rio fora da janela, encaminhado`;
+        return d;
+      }
+      if (r2.situacao === "domingo") {
+        return montar(e, [r2.mensagem], "frase_fixa");
+      }
+    }
+    const texto = mensagens.filter(Boolean);
+    if (texto.length === 0) {
+      return recuar(e, "a IA n\xE3o produziu texto");
+    }
+    const r = validar(texto);
+    if (!r.ok) {
+      return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`);
+    }
+    return montar(e, r.mensagens, "ia");
+  }
+  function recuar(e, motivo) {
+    const d = montar(e, [frase("duvida_tecnica_amanha")], "frase_fixa");
+    d.motivo = motivo;
+    d.log = `${d.log} | recuou (${motivo})`;
+    return d;
+  }
+  function calar(e, motivo) {
+    return {
+      acao: "calar",
+      enviar: false,
+      mensagens: [],
+      atrasoSeg: 0,
+      atrasosEntreSeg: [],
+      origem: "frase_fixa",
+      motivo,
+      log: `CALA: ${motivo}`
+    };
+  }
+  function montar(e, mensagens, origem) {
+    const atrasoSeg = atrasoDeRespostaSeg();
+    const sombra = e.modoSombra === true;
+    return {
+      acao: "enviar",
+      enviar: !sombra,
+      mensagens,
+      atrasoSeg,
+      atrasosEntreSeg: mensagens.slice(0, -1).map(atrasoEntreMensagensSeg),
+      origem,
+      log: `${sombra ? "SOMBRA" : "ENVIA"} (${origem}) apos ${Math.round(atrasoSeg / 60)}min: ` + mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> ")
+    };
+  }
+  function decidirBomDia(e) {
+    const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
+    const persona = PERSONAS[e.consultora];
+    if (!persona) return calar(e, 'sem persona para "' + e.consultora + '"');
+    const av = devoMandarBomDia(e, agora);
+    if (!av.deve) return calar(e, av.motivo);
+    const d = montar(e, mensagensDeBomDia(e.nomeCliente), "bom_dia");
+    d.motivo = av.motivo;
+    return d;
+  }
+  function decidirSemIA(e) {
+    const p = preparar(e);
+    if (p.etapa === "calar") return calar(e, p.motivo);
+    if (p.etapa === "responder") return p.decisao;
+    return calar(e, "conversa em andamento: sem IA, o consultor assume de manh\xE3");
+  }
+  var BotPlantao = {
+    preparar,
+    concluir,
+    decidirSemIA,
+    validar,
+    resumirReprovas,
+    botPodeFalar,
+    motivoDaJanela,
+    avaliarVisita,
+    agendar,
+    porExtenso,
+    veioDeAnuncio,
+    podeIniciarConversa,
+    podeChamarLead,
+    faixaDe,
+    decidirBomDia,
+    devoMandarBomDia,
+    naJanelaDoBomDia,
+    mensagensDeBomDia,
+    INTERVALO_MIN_MINUTOS,
+    MINUTOS_AINDA_QUENTE,
+    atrasoDeRespostaSeg,
+    emBRT,
+    frase,
+    ehFraseAprovada,
+    lerRespostaDaIA,
+    FRASES,
+    PERSONAS,
+    PERSONA_POR_INBOX,
+    personaDaInbox,
+    ALVO_CHARS,
+    MAX_CHARS,
+    LIMITE_MENSAGENS_POR_CONVERSA
+  };
+  return __toCommonJS(n8nEntry_exports);
+})();
+BotPlantao = BotPlantao.BotPlantao || BotPlantao;

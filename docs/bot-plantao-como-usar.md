@@ -1,0 +1,331 @@
+# Bot de Plantão — como usar
+
+Passo a passo para colocar no ar. O projeto e as decisões estão em
+[bot-plantao-comercial.md](bot-plantao-comercial.md); aqui é só a operação.
+
+> **O bot vem com o modo sombra LIGADO.** Ele decide tudo e grava o que teria
+> mandado, mas **não envia nada**. É de propósito: primeiro a gente lê, depois solta.
+
+---
+
+## Antes de começar
+
+No n8n, em Settings → Variables (ou nas variáveis de ambiente da instância):
+
+| Variável | O que é | Onde achar |
+|---|---|---|
+| `SUPABASE_URL` | `https://vvtympzatclvjaqucebr.supabase.co` | — |
+| `SUPABASE_SECRET` | chave secreta `sb_secret_…` | painel do Supabase → API keys |
+| `CHATWOOT_URL` | `https://chatwoot-production-1787.up.railway.app` | — |
+| `CHATWOOT_ACCOUNT_ID` | `1` | — |
+| `CHATWOOT_API_TOKEN` | token da API do Chatwoot | perfil do Chatwoot |
+| `EVOLUTION_URL` | URL da Evolution API | Railway |
+| `EVOLUTION_API_KEY` | chave global da Evolution | Railway |
+| `ANTHROPIC_API_KEY` | só na fase 2 (com IA) | console da Anthropic |
+
+⚠️ Chave secreta **nunca** no corpo do nó nem em arquivo do repositório — só na
+variável do n8n.
+
+O aviso de visita usa a credencial de e-mail que o n8n **já tem**: a
+`gmailOAuth2` **"Chave Comercial"** (remetente `comercial@`), a mesma de outros
+6 fluxos ativos. Não precisa criar nada; só confirmar que ela ainda está válida
+no n8n (Credentials → Chave Comercial).
+
+---
+
+## Passo 1 — criar a tabela no banco
+
+Rode `sql/bot_plantao.sql` no SQL Editor do Supabase (ou como migração).
+Cria uma tabela e três funções, já com RLS ligado e acesso só para o n8n:
+
+| O quê | Para quê |
+|---|---|
+| `crm.bot_plantao_log` | uma linha por decisão do bot (inclusive o que ele **não** enviou) |
+| `crm.bot_plantao_estado(telefone)` | a consultora já respondeu esse número? quantas o bot já mandou? |
+| `crm.bot_plantao_leads_novos(horas)` | fila do outbound: quem entrou no funil e nunca trocou mensagem |
+| `crm.bot_plantao_followup_manha()` | quem o bot atendeu no plantão e **não respondeu** |
+
+Para desfazer: `sql/bot_plantao_reverter.sql`.
+
+Conferir que ficou de pé:
+
+```sql
+select * from crm.bot_plantao_estado('5553999112233');
+-- deve voltar: ja_respondeu | ja_enviadas
+```
+
+## Passo 2 — importar o fluxo
+
+No n8n: **Workflows → Import from File**.
+
+São quatro fluxos, independentes entre si. Ligue um de cada vez:
+
+| Arquivo | O que faz | Começa por |
+|---|---|---|
+| **`workflow-fase1-sem-ia.json`** | responde quem escreve, só com a abertura fixa | **este** |
+| `workflow-outbound-lead-novo.json` | chama quem se cadastrou no funil e nunca escreveu | depois |
+| `workflow-followup-manha.json` | o bom dia das 7h45 para quem não respondeu | depois |
+| `workflow-fase2-com-ia.json` | conversa de verdade, com IA | por último |
+
+Os três primeiros **não usam IA nenhuma**: texto fixo, risco de alucinação zero.
+
+⚠️ Importe como fluxo **NOVO**. Não cole nada dentro de um fluxo que já roda.
+
+## Passo 3 — ligar o webhook do Chatwoot
+
+Copie a URL do nó **Webhook Chatwoot** (botão Test/Production URL).
+
+No Chatwoot: **Settings → Integrations → Webhooks → Add new webhook**
+- URL: a que você copiou
+- Evento: **Message created** (só esse)
+
+O Chatwoot aceita vários webhooks ao mesmo tempo, então isso **não mexe** no
+webhook que já existe hoje.
+
+Os fluxos de outbound e de bom dia **não precisam de webhook**: eles acordam
+sozinhos de 15 em 15 minutos. Quem segura a hora é o código, em horário de
+Brasília — o fuso do n8n (-04:00) não atrapalha.
+
+## Passo 4 — testar antes de ativar
+
+No n8n, clique em **Execute workflow** e mande uma mensagem de WhatsApp para o
+número do Diego de um celular que **nunca** falou com ele.
+
+O que tem que acontecer:
+- o fluxo roda até o fim sem nó vermelho;
+- aparece uma linha em `crm.bot_plantao_log`;
+- **nada chega no WhatsApp do cliente** (modo sombra).
+
+Se der nó vermelho, **não ative**. Me mande o print do nó.
+
+## Passo 5 — ler o que ele teria dito
+
+Deixe uma noite assim. Na manhã seguinte:
+
+```sql
+select criado_em at time zone 'America/Sao_Paulo' as quando,
+       consultora, acao, origem, motivo, mensagens
+from crm.bot_plantao_log
+where criado_em >= now() - interval '1 day'
+order by criado_em desc;
+```
+
+Leia como se fosse a consultora: **"eu teria mandado isso?"**
+- Está bom → passo 6.
+- Tem frase estranha → me diga qual, que a gente conserta o texto e gera de novo.
+
+## Passo 6 — soltar de verdade
+
+No nó **Normalizar entrada**, lá no fim, troque:
+
+```js
+modoSombra: true,     // vira false
+```
+
+Salve e **ative** o fluxo (chavinha no canto superior direito).
+
+### Para desligar na hora
+
+Desative o fluxo no n8n (a mesma chavinha). Para imediatamente, sem mexer em
+mais nada. Não precisa apagar nem reverter o banco.
+
+---
+
+## O dia a dia
+
+### Mudar o texto do bot
+
+Os textos ficam em `src/lib/botPlantao/frases.ts` e `abertura.ts`.
+**Nunca edite o bloco dentro do n8n** — ele é gerado, e a próxima geração
+apaga o que você escreveu lá.
+
+```powershell
+npm run bot:check
+```
+
+Esse comando roda os testes, gera o bloco e confere os dois fluxos. Passando,
+reimporte o fluxo (ou cole o bloco novo nos Code nodes).
+
+### Entrar uma consultora nova
+
+Em `src/lib/botPlantao/abertura.ts`:
+1. acrescente em `PERSONAS` (nome, artigo `a`/`o`, empreendimento, tipo);
+2. acrescente em `PERSONA_POR_INBOX` a caixa dela no Chatwoot;
+3. `npm run bot:check` e reimporte.
+
+Caixa que não estiver nesse mapa o bot ignora — é a trava que impede ele de
+responder no Financeiro, no Licenciamento ou no Marketing.
+
+### Conferir se está valendo a pena
+
+```sql
+-- o que o bot fez nos últimos 7 dias
+select date(criado_em at time zone 'America/Sao_Paulo') as dia,
+       count(*) filter (where acao='enviar' and enviou) as falou,
+       count(*) filter (where acao='calar') as calou,
+       count(*) filter (where origem='frase_fixa') as recuou,
+       count(*) filter (where visita_iso is not null) as visitas_marcadas
+from crm.bot_plantao_log
+where criado_em >= now() - interval '7 days'
+group by 1 order by 1 desc;
+```
+
+`recuou` alto = a IA está escrevendo fora do padrão e o validador está segurando.
+É sinal de que o prompt precisa de ajuste, não de que o bot está quebrado.
+
+---
+
+## Quando o bot cala (é de propósito)
+
+| Motivo | Por quê |
+|---|---|
+| `expediente: o consultor atende` | fora da janela 18h-8h / 12h-13h |
+| `a consultora já atende este contato` | ela já respondeu esse número antes |
+| `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
+| `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
+| `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |
+| `sem persona para "X"` | consultora não cadastrada (ex.: Caroline, WhatsApp desconectado) |
+| `fora da janela do bom dia (7h40-8h)` | o bom dia só sai às 7h45 |
+| `o cliente respondeu: a consultora assume` | respondeu de madrugada? de manhã é com ela |
+| `já mandei o bom dia para este contato` | um por contato, nunca dois |
+| `falei há N min: cedo demais para insistir` | o bot falou às 7h10; não insiste às 7h45 |
+| `domingo: o escritório não abre` | o bom dia promete o escritório |
+
+---
+
+## O aviso de visita por e-mail
+
+Quando o bot **confirma** uma visita, o consultor recebe um e-mail assim:
+
+```
+Assunto: [Plantão] Visita agendada pelo plantão — Jeferson (Morada da Coxilha)
+
+Jeferson confirmou visita sexta-feira, 04/12 às 10h.
+
+Cliente: Jeferson
+Telefone: 5553999112233
+Empreendimento: Morada da Coxilha
+Horário: sexta-feira, 04/12 às 10h
+O cliente disse: "pode ser sexta às 10"
+
+Já está confirmado com o cliente. Confira sua agenda.
+
+— Plantão automático do comercial
+```
+
+Quando o cliente pede um horário **fora** da janela de visita, o e-mail avisa
+que ficou para o consultor confirmar de manhã.
+
+### É um fluxo só, não um por consultor
+
+O e-mail sai do cadastro da persona: a caixa do Chatwoot diz quem é o
+consultor, e o consultor diz para onde vai o e-mail. Um fluxo atende os nove.
+
+| Caixa | Consultor | E-mail |
+|---|---|---|
+| 3 | Helen | helen@ |
+| 4 | Joana | joana@ |
+| 5 (Comercial Erico) | Andreza | andreza@ |
+| 11 | Diego | diego@ |
+
+| 15 | Bernardo | bernardo@ |
+| 17 | Luciane | luciane@ |
+
+**Seis consultores.** Quem não está na tabela não tem persona, e caixa sem persona o
+bot ignora — como ignora o Financeiro:
+
+| Quem | Caixa | Por quê |
+|---|---|---|
+| Carolini | 12 | WhatsApp desconectado, e ela não vai usar a automação |
+| Andreice | 14 | saiu do time |
+| Tuane | 16 | saiu do time |
+
+Com isso, **Aurora e Montecarlo ficam fora do plantão automático** — a Carolini
+atende os dois, só que sem o bot.
+
+⚙️ **Antes de cadastrar persona nova, confira se o número está vivo.** O Chatwoot não
+avisa quando um número cai; foi assim que as três passaram despercebidas:
+
+```sql
+select i.inbox_id, i.nome,
+       count(*) filter (where m.msg_em >= now() - interval '7 days'
+                          and m.direcao = 'out') as saiu_7d,
+       max(m.msg_em) filter (where m.direcao = 'out') as ultima_saida
+from crm.crm_atendimento_inbox i
+left join crm.crm_deals d on d.responsavel_id = i.user_id
+left join crm.crm_atendimento_mensagens m on m.deal_id = d.id
+group by i.inbox_id, i.nome
+order by saiu_7d desc;
+```
+
+**`saiu_7d = 0` é número morto.**
+
+Todos `@youngempreendimentos.com.br`. Conferidos no banco em 03/12/2026:
+
+```sql
+select i.inbox_id, i.nome, u.email
+from crm.crm_atendimento_inbox i
+join auth.users u on u.id = i.user_id
+order by i.inbox_id;
+```
+
+Mudou o e-mail de alguém? É em `src/lib/botPlantao/abertura.ts`, no `PERSONAS`.
+Depois `npm run bot:check` e reimporta.
+
+### Três coisas que valem saber
+
+- **Em modo sombra o e-mail não sai.** Ele é cortado pela mesma trava da
+  mensagem (`enviar === true`), então a rodada de teste não incomoda ninguém.
+- **O e-mail não espera os 2-8 min** de atraso humano: ele sai por um ramo
+  paralelo, assim que o bot decide. Quem precisa parecer gente é a mensagem.
+- **E-mail que falha não derruba o WhatsApp.** O nó é `continueRegularOutput`:
+  se o Gmail der erro, a conversa com o cliente segue e o registro é gravado.
+
+Só o fluxo da **fase 2 (com IA)** manda esse e-mail, porque só ele confirma
+visita. A fase 1 não marca nada — ela só abre conversa.
+
+---
+## O bom dia das 7h45
+
+Quem o bot atendeu durante a noite e **não respondeu** recebe uma última
+mensagem antes de o escritório abrir:
+
+> Bom dia, Marcos! 😃
+>
+> Daqui a pouco chego no escritório. Quer que eu faça uma simulação do
+> financiamento pra ti, ou prefere uma proposta à vista?
+
+É a **única** frase do bot que oferece simulação, e por isso ela é fixa: quem
+roda a simulação é a consultora, no sistema do escritório. O bot só abre a
+porta, e nenhum número sai dele.
+
+Quatro travas, porque mensagem não pedida é a que mais queima lead:
+
+1. **uma só por contato** — o fluxo olha o próprio registro antes de mandar;
+2. **só quem não respondeu** — se o cliente escreveu, de manhã é com a consultora;
+3. **só se o bot falou há mais de 1 hora** — falou às 7h10, não insiste às 7h45;
+4. **domingo não** — a mensagem promete o escritório, e domingo ele não abre.
+
+Para conferir, antes de ligar:
+
+```sql
+select telefone, consultora, minutos_desde_ultima_do_bot,
+       lead_respondeu, ja_mandou_bom_dia
+from crm.bot_plantao_followup_manha();
+```
+
+Quem aparecer com `lead_respondeu = false` e `ja_mandou_bom_dia = false` é
+quem receberia o bom dia naquele momento.
+
+---
+## O que ainda não está pronto
+
+- **E-mail da visita**: o nó existe e foi conferido no simulador, mas **ainda
+  não enviou um e-mail de verdade**. Depende da fase 2 rodar contra o modelo.
+- **Fase 2 (IA)**: o fluxo existe e foi conferido, mas nunca rodou contra o
+  modelo de verdade. Só depois da fase 1 estável e de uma rodada em modo sombra.
+- **Bom dia das 7h45**: conferido no simulador e no banco, mas ainda não rodou
+  numa manhã de verdade — depende de o plantão ter atendido alguém na véspera.
+- **Tarefa falsa no Pingolead**: o `chatwoot-webhook` ainda vai criar a tarefa
+  "Atendimento WhatsApp" no nome da consultora quando o bot mandar mensagem.
+  Precisa ser tratado antes de rodar muitos dias.

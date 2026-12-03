@@ -1,0 +1,381 @@
+/**
+ * Confere os fluxos gerados ANTES de alguém importar no n8n.
+ *
+ *   node scripts/validar-n8n.mjs
+ *
+ * Por que existe: em 01/09/2026 um Code node com parâmetro inválido derrubou o
+ * ramo inteiro do bot do financeiro, em silêncio — "Could not get parameter
+ * jsCode". O nó estourava antes da primeira linha. Este script pega isso aqui,
+ * não lá.
+ *
+ * Confere:
+ *  1. o JSON abre;
+ *  2. todo Code node tem `jsCode` e NÃO tem `mode` (o `mode` inválido foi a
+ *     causa raiz do incidente);
+ *  3. todo `jsCode` COMPILA;
+ *  4. toda ligação aponta para um nó que existe, e não há nome repetido;
+ *  5. o "Normalizar entrada" roda com um payload real do Chatwoot e acerta;
+ *  6. o modo sombra está ligado.
+ */
+
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import vm from "node:vm";
+
+const RAIZ = path.resolve(import.meta.dirname, "..");
+const ARQUIVOS = [
+  "workflow-fase1-sem-ia.json",
+  "workflow-fase2-com-ia.json",
+  "workflow-outbound-lead-novo.json",
+  "workflow-followup-manha.json",
+];
+
+/** Uma linha de crm.bot_plantao_leads_novos(). */
+// Quem o bot atendeu durante o plantao e nao respondeu (follow-up da manha).
+const PENDENTE = {
+  telefone: "5553999887766",
+  consultora: "diego",
+  nome_cliente: "Marcos Silva",
+  conversation_id: 4321,
+  minutos_desde_ultima_do_bot: 600,
+  lead_respondeu: false,
+  ja_mandou_bom_dia: false,
+};
+const LEAD_DA_FILA = {
+  deal_id: "11111111-2222-3333-4444-555555555555",
+  telefone: "5553999112233",
+  nome_cliente: "Jeferson",
+  inbox_id: 11, // Diego
+  empreendimento: "Morada",
+  minutos_desde_cadastro: 4,
+};
+
+let falhas = 0;
+const erro = (m) => { console.error(`   ✗ ${m}`); falhas++; };
+const ok = (m) => console.log(`   ✓ ${m}`);
+
+/** Payload de verdade do webhook do Chatwoot (message_created). */
+const PAYLOAD_CHATWOOT = {
+  event: "message_created",
+  message_type: "incoming",
+  content:
+    "Olá, vi seu anúncio sobre a entrada e parcela, como funciona?\n\nTerrenos à venda\n🏡Terrenos disponíveis no Morada!\nhttps://fb.me/baJzvQa2V",
+  private: false,
+  conversation: { id: 1877 },
+  inbox: { id: 11 }, // Diego
+  sender: { name: "Jeferson", phone_number: "+5553999112233" },
+  content_attributes: { external_ad_reply: { title: "Terrenos à venda" } },
+};
+
+const CASOS_IGNORAR = [
+  ["nota interna", { ...PAYLOAD_CHATWOOT, private: true }],
+  ["mensagem de saída", { ...PAYLOAD_CHATWOOT, message_type: "outgoing" }],
+  ["caixa do Financeiro", { ...PAYLOAD_CHATWOOT, inbox: { id: 6 } }],
+  ["caixa do Licenciamento", { ...PAYLOAD_CHATWOOT, inbox: { id: 7 } }],
+  ["mensagem vazia", { ...PAYLOAD_CHATWOOT, content: "   " }],
+];
+
+/**
+ * Roda um jsCode como o n8n roda, com $json / $ / $env fingidos.
+ *
+ * `agora` congela o relógio: o bot só fala fora do expediente, então rodar
+ * esta conferência às 9h da manhã daria "calar" e pareceria defeito.
+ */
+function rodarCodeNode(jsCode, { json, porNo = {}, env = {}, agora }) {
+  const RelogioReal = Date;
+  const Congelado = agora
+    ? new Proxy(RelogioReal, {
+        construct: (alvo, args) =>
+          args.length === 0 ? new alvo(agora) : new alvo(...args),
+        get: (alvo, prop) =>
+          prop === "now" ? () => new RelogioReal(agora).getTime() : alvo[prop],
+      })
+    : RelogioReal;
+
+  const ctx = vm.createContext({
+    console,
+    Date: Congelado,
+    $json: json,
+    $env: env,
+    $: (nome) => ({
+      first: () => ({ json: porNo[nome] ?? {} }),
+      all: () => [{ json: porNo[nome] ?? {} }],
+    }),
+  });
+  return vm.runInContext(`(function(){\n${jsCode}\n})()`, ctx, { timeout: 5000 });
+}
+
+/** Quinta, 03/12/2026, 20h BRT — dentro da janela do bot. */
+const NOITE = "2026-12-03T23:00:00Z";
+
+for (const arquivo of ARQUIVOS) {
+  console.log(`\n== ${arquivo}`);
+  const caminho = path.join(RAIZ, "dist-n8n", arquivo);
+
+  let wf;
+  try {
+    wf = JSON.parse(await readFile(caminho, "utf8"));
+    ok(`JSON abre (${wf.nodes.length} nós)`);
+  } catch (e) {
+    erro(`JSON não abre: ${e.message}`);
+    continue;
+  }
+
+  // nomes únicos
+  const nomes = wf.nodes.map((n) => n.name);
+  const repetidos = nomes.filter((n, i) => nomes.indexOf(n) !== i);
+  if (repetidos.length) erro(`nome de nó repetido: ${[...new Set(repetidos)].join(", ")}`);
+  else ok("nenhum nome de nó repetido");
+
+  // ligações apontam para nós que existem
+  let ligacoesRuins = 0;
+  for (const [de, saidas] of Object.entries(wf.connections)) {
+    if (!nomes.includes(de)) { erro(`ligação sai de nó inexistente: ${de}`); ligacoesRuins++; }
+    for (const grupo of saidas.main ?? []) {
+      for (const l of grupo) {
+        if (!nomes.includes(l.node)) { erro(`ligação vai para nó inexistente: ${l.node}`); ligacoesRuins++; }
+      }
+    }
+  }
+  if (!ligacoesRuins) ok("todas as ligações apontam para nós existentes");
+
+  // nós alcançáveis a partir do webhook
+  const inicio = wf.nodes.find(
+    (n) =>
+      n.type === "n8n-nodes-base.webhook" ||
+      n.type === "n8n-nodes-base.scheduleTrigger",
+  );
+  if (!inicio) erro("não achei nó de gatilho (webhook ou agendador)");
+  else {
+    const vistos = new Set([inicio.name]);
+    const fila = [inicio.name];
+    while (fila.length) {
+      const atual = fila.shift();
+      for (const grupo of wf.connections[atual]?.main ?? []) {
+        for (const l of grupo) if (!vistos.has(l.node)) { vistos.add(l.node); fila.push(l.node); }
+      }
+    }
+    const soltos = nomes.filter((n) => !vistos.has(n));
+    if (soltos.length) erro(`nó solto, nunca executa: ${soltos.join(", ")}`);
+    else ok(`todos os nós são alcançáveis a partir de "${inicio.name}"`);
+  }
+
+  // Code nodes: sem `mode`, e compilam
+  const codeNodes = wf.nodes.filter((n) => n.type === "n8n-nodes-base.code");
+  for (const n of codeNodes) {
+    if ("mode" in (n.parameters ?? {})) {
+      erro(`"${n.name}" tem a chave 'mode' — foi isso que quebrou o bot em 01/09`);
+    }
+    if (typeof n.parameters?.jsCode !== "string" || !n.parameters.jsCode.trim()) {
+      erro(`"${n.name}" está sem jsCode`);
+      continue;
+    }
+    try {
+      new vm.Script(`(function(){\n${n.parameters.jsCode}\n})`);
+    } catch (e) {
+      erro(`"${n.name}" NÃO COMPILA: ${e.message}`);
+    }
+  }
+  ok(`${codeNodes.length} Code nodes compilam, nenhum com 'mode'`);
+
+  // --- fluxo do bom dia das 7h45: confere o seu próprio caminho ---
+  const decidirBd = codeNodes.find((n) => n.name === "Decidir bom dia");
+  if (decidirBd) {
+    const MANHA = "2026-12-03T10:45:00Z"; // 7h45 BRT, quinta
+    const casos = [
+      ["não respondeu o plantão todo, 7h45", { ...PENDENTE }, MANHA, true],
+      ["o cliente respondeu", { ...PENDENTE, lead_respondeu: true }, MANHA, false],
+      ["já recebeu o bom dia", { ...PENDENTE, ja_mandou_bom_dia: true }, MANHA, false],
+      ["o bot falou há 10 min", { ...PENDENTE, minutos_desde_ultima_do_bot: 10 }, MANHA, false],
+      ["7h30: cedo demais", { ...PENDENTE }, "2026-12-03T10:30:00Z", false],
+      ["8h05: a consultora já chegou", { ...PENDENTE }, "2026-12-03T11:05:00Z", false],
+      ["domingo", { ...PENDENTE }, "2026-12-06T10:45:00Z", false],
+    ];
+    for (const [nome, linha, agora, deveFalar] of casos) {
+      try {
+        const j = rodarCodeNode(decidirBd.parameters.jsCode, { json: linha, agora })[0].json;
+        const falou = Array.isArray(j.mensagens) && j.mensagens.length > 0;
+        (falou === deveFalar ? ok : erro)(
+          `${nome} -> ${falou ? "fala" : "cala"}${falou === deveFalar ? "" : " (ERRADO)"}` +
+            (falou ? "" : ` [${j.motivo || ""}]`),
+        );
+        if (falou && deveFalar) {
+          (j.enviar === false ? ok : erro)("  modo sombra: enviar = false");
+          (j.origem === "bom_dia" ? ok : erro)(`  origem gravada: ${j.origem}`);
+          (j.instancia === "Diego" ? ok : erro)(`  instância Evolution: ${j.instancia}`);
+          console.log(`     > ${j.mensagens.join("\n     > ")}`);
+        }
+      } catch (e) {
+        erro(`${nome} estourou: ${e.message}`);
+      }
+    }
+    continue;
+  }
+  // --- fluxo outbound: confere o seu próprio caminho ---
+  const decidirOut = codeNodes.find((n) => n.name === "Decidir outbound");
+  if (decidirOut) {
+    const casos = [
+      ["lead cadastrado há 4 min, 2h da manhã", { ...LEAD_DA_FILA }, "2026-12-04T05:00:00Z", true],
+      ["lead da fila (10h atrás), 2h da manhã", { ...LEAD_DA_FILA, minutos_desde_cadastro: 600 }, "2026-12-04T05:00:00Z", false],
+      ["lead da fila (10h atrás), 20h", { ...LEAD_DA_FILA, minutos_desde_cadastro: 600 }, NOITE, true],
+      ["qualquer lead no expediente (9h)", { ...LEAD_DA_FILA }, "2026-12-03T12:00:00Z", false],
+      ["caixa do Financeiro", { ...LEAD_DA_FILA, inbox_id: 6 }, NOITE, false],
+    ];
+    for (const [nome, lead, agora, deveFalar] of casos) {
+      try {
+        const j = rodarCodeNode(decidirOut.parameters.jsCode, { json: lead, agora })[0].json;
+        const falou = Array.isArray(j.mensagens) && j.mensagens.length > 0;
+        (falou === deveFalar ? ok : erro)(
+          `${nome} -> ${falou ? "fala" : "cala"}${falou === deveFalar ? "" : " (ERRADO)"}` +
+            (falou ? "" : ` [${j.motivo || ""}]`),
+        );
+        if (falou && deveFalar) {
+          (j.enviar === false ? ok : erro)("  modo sombra: enviar = false");
+          (j.instancia === "Diego" ? ok : erro)(`  instância Evolution: ${j.instancia}`);
+          console.log(`     > ${j.mensagens.join("\n     > ")}`);
+        }
+      } catch (e) {
+        erro(`${nome} estourou: ${e.message}`);
+      }
+    }
+    console.log(falhas === 0 ? "" : "");
+    continue;
+  }
+
+  // o normalizador faz o que promete
+  const normalizar = codeNodes.find((n) => n.name === "Normalizar entrada");
+  try {
+    const r = rodarCodeNode(normalizar.parameters.jsCode, { json: { body: PAYLOAD_CHATWOOT } });
+    const j = r[0].json;
+    const confere = [
+      [j.ignorar === false, "não ignora lead legítimo"],
+      [j.consultora === "diego", `mapeia inbox 11 -> diego (veio "${j.consultora}")`],
+      [j.telefone === "5553999112233", `extrai o telefone (veio "${j.telefone}")`],
+      [j.nomeCliente === "Jeferson", "pega o nome do cliente"],
+      [j.conversationId === 1877, "pega o conversation_id do Chatwoot"],
+      [j.referralDoMeta === true, "detecta o referral do anúncio"],
+      [j.modoSombra === true, "MODO SOMBRA ligado"],
+    ];
+    for (const [passou, msg] of confere) (passou ? ok : erro)(msg);
+  } catch (e) {
+    erro(`"Normalizar entrada" estourou: ${e.message}`);
+  }
+
+  // e ignora o que tem que ignorar
+  for (const [nome, payload] of CASOS_IGNORAR) {
+    try {
+      const r = rodarCodeNode(normalizar.parameters.jsCode, { json: { body: payload } });
+      const j = r[0].json;
+      (j.ignorar === true ? ok : erro)(`ignora: ${nome}${j.ignorar ? "" : " (NÃO IGNOROU)"}`);
+    } catch (e) {
+      erro(`ignorar "${nome}" estourou: ${e.message}`);
+    }
+  }
+
+  // o decisor roda de ponta a ponta
+  const decisor = codeNodes.find((n) => /Decidir|Preparar e decidir/.test(n.name));
+  try {
+    const entrada = rodarCodeNode(normalizar.parameters.jsCode, {
+      json: { body: PAYLOAD_CHATWOOT },
+    })[0].json;
+    const r = rodarCodeNode(decisor.parameters.jsCode, {
+      json: { ja_respondeu: false, ja_enviadas: 0 },
+      porNo: { "Normalizar entrada": entrada },
+      agora: NOITE,
+    });
+    const j = r[0].json;
+    const temMensagem = Array.isArray(j.mensagens) && j.mensagens.length > 0;
+    (temMensagem ? ok : erro)(`"${decisor.name}" produz mensagem`);
+    if (temMensagem) {
+      (j.enviar === false ? ok : erro)("em modo sombra, enviar = false");
+      const semPerguntaRepetida = !j.mensagens.join(" ").includes("chegou até nós através");
+      (semPerguntaRepetida ? ok : erro)("não repete a pergunta do anúncio");
+      console.log(`     > ${j.mensagens.join("\n     > ")}`);
+    }
+    // consultora já respondeu -> cala
+    const r2 = rodarCodeNode(decisor.parameters.jsCode, {
+      json: { ja_respondeu: true, ja_enviadas: 0 },
+      porNo: { "Normalizar entrada": entrada },
+      agora: NOITE,
+    });
+
+    // e no expediente tem que calar, mesmo com tudo certo
+    const r3 = rodarCodeNode(decisor.parameters.jsCode, {
+      json: { ja_respondeu: false, ja_enviadas: 0 },
+      porNo: { "Normalizar entrada": entrada },
+      agora: "2026-12-03T12:00:00Z", // 9h BRT
+    });
+    ((r3[0].json.acao === "calar" || r3[0].json.etapa === "calar") ? ok : erro)(
+      "cala no expediente",
+    );
+    ((r2[0].json.acao === "calar" || r2[0].json.etapa === "calar") ? ok : erro)(
+      "cala quando a consultora já respondeu",
+    );
+  } catch (e) {
+    erro(`"${decisor?.name}" estourou: ${e.message}`);
+  }
+
+  // --- aviso de visita: vai para o e-mail do consultor certo ---
+  const avisar = wf.nodes.find((n) => n.name === "Avisar o consultor");
+  const concluir = codeNodes.find((n) => n.name === "Concluir com validação");
+  if (avisar && concluir) {
+    const cred = avisar.credentials?.gmailOAuth2;
+    (cred?.id ? ok : erro)(
+      `credencial de e-mail: ${cred?.name || "FALTANDO"}`,
+    );
+    (avisar.onError === "continueRegularOutput" ? ok : erro)(
+      "e-mail que falha não derruba o envio do WhatsApp",
+    );
+
+    // o cliente marcou quinta às 10h; a IA devolve a visita no JSON
+    const respostaDaIA = {
+      content: [
+        {
+          text: JSON.stringify({
+            mensagens: ["Fechado! Te espero lá 😊"],
+            visita: {
+              dataISO: "2026-12-04T10:00:00-03:00",
+              trechoDoCliente: "pode ser sexta às 10",
+            },
+          }),
+        },
+      ],
+    };
+    const porConsultor = [
+      ["diego", "diego@youngempreendimentos.com.br"],
+      ["luciane", "luciane@youngempreendimentos.com.br"],
+      ["bernardo", "bernardo@youngempreendimentos.com.br"],
+    ];
+    for (const [consultora, esperado] of porConsultor) {
+      try {
+        const ctx = {
+          entrada: {
+            consultora,
+            telefone: "5553999112233",
+            nomeCliente: "Jeferson",
+            mensagensJaEnviadas: 1,
+            agoraISO: NOITE,
+            modoSombra: true,
+          },
+        };
+        const j = rodarCodeNode(concluir.parameters.jsCode, {
+          json: respostaDaIA,
+          porNo: { "Preparar e decidir": ctx },
+          agora: NOITE,
+        })[0].json;
+        (j.email?.para === esperado ? ok : erro)(
+          `${consultora} -> ${j.email?.para || "SEM E-MAIL"}`,
+        );
+        if (consultora === "diego" && j.email) {
+          console.log(`     assunto: ${j.email.assunto}`);
+          console.log(`     ${j.email.corpo.split("\n").join("\n     ")}`);
+        }
+      } catch (e) {
+        erro(`aviso de visita (${consultora}) estourou: ${e.message}`);
+      }
+    }
+  }
+}
+
+console.log(falhas === 0 ? "\n✅ fluxos íntegros" : `\n❌ ${falhas} problema(s)`);
+process.exit(falhas === 0 ? 0 : 1);
