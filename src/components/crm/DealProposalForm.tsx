@@ -250,8 +250,26 @@ export function DealProposalForm({ dealId, initialData, onSave }: Props) {
     setForm((f) => ({ ...f, [key]: value }));
   };
 
+  // Mapa INVERSO (nome da tabela de preços → id do crm_empreendimentos), prioridade EXATO →
+  // normalizado (II→2) → aproximação. Sem isso, "Erico Verissimo 2" casava por prefixo com a Fase 1.
+  const idDoEmpreendimento = useCallback((nomeTabela: string): string | null => {
+    if (!nomeTabela) return null;
+    const alvo = nomeTabela.trim().toLowerCase();
+    const normalize = (s: string) => s.trim().toLowerCase().replace(/\bii\b/g, "2").replace(/\biii\b/g, "3").replace(/\biv\b/g, "4");
+    const ent = Object.entries(empNomeById);
+    return (
+      ent.find(([, n]) => n.trim().toLowerCase() === alvo)?.[0] ??
+      ent.find(([, n]) => normalize(n) === normalize(alvo))?.[0] ??
+      ent.find(([, n]) => { const x = n.trim().toLowerCase(); return x.includes(alvo) || alvo.includes(x); })?.[0] ??
+      null
+    );
+  }, [empNomeById]);
+
   const handleEmpreendimentoChange = (emp: string) => {
     setSelectedEmpreendimento(emp);
+    // Mantém o empreendimento do NEGÓCIO em sincronia com a tabela escolhida (salvo no handleSave).
+    // Antes isso não existia → trocar pra "Erico Verissimo 2" na proposta não persistia e voltava pra Fase 1.
+    update("empreendimento_id", emp ? idDoEmpreendimento(emp) : null);
     // Reset dependent fields
     update("numero_lote", null);
     update("versao_tabela", null);
@@ -296,6 +314,9 @@ export function DealProposalForm({ dealId, initialData, onSave }: Props) {
     }
 
     const { data: updated, error } = await crmDb.from("crm_deals").update({
+      // Empreendimento da venda = a tabela escolhida no formulário (ex.: trocar p/ "Erico Verissimo 2").
+      // Só grava quando há um id (evita zerar o empreendimento do negócio por engano).
+      ...(form.empreendimento_id ? { empreendimento_id: form.empreendimento_id } : {}),
       numero_lote: form.numero_lote || null,
       preco_lote: form.preco_lote || null,
       forma_pagamento: form.forma_pagamento || null,
