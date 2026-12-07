@@ -137,30 +137,47 @@ export function DealProposalForm({ dealId, initialData, onSave }: Props) {
         const rows = (data ?? []) as { id: string; nome: string; nome_exibicao: string | null }[];
         setImobiliarias(rows.map((r) => ({ id: r.id, nome: r.nome_exibicao ?? r.nome })));
       });
-    // Load all tabela precos (paginated to bypass 1000-row default limit)
+    // Load all tabela precos (paginated to bypass 1000-row default limit).
+    // IMPORTANTE: NÃO parar o loop quando uma página falha/volta vazia por erro —
+    // os empreendimentos do fim (ex.: "Erico Verissimo 2", ~pág. 3) sumiam e o lote
+    // "não constava". Tenta a MESMA página até 3x antes de desistir; se mesmo assim
+    // falhar, avisa em vez de truncar a lista em silêncio.
     (async () => {
       const pageSize = 1000;
       let all: TabelaPreco[] = [];
       let page = 0;
+      let falhou = false;
       while (true) {
         const from = page * pageSize;
         const to = from + pageSize - 1;
-        const { data } = await comercialDb.from("comercial_tabela_precos")
-          .select("empreendimento, num_lote, data_preco, preco_av")
-          .not("empreendimento", "is", null)
-          .not("num_lote", "is", null)
-          .not("data_preco", "is", null)
-          .not("preco_av", "is", null)
-          .order("empreendimento")
-          .order("num_lote")
-          .order("data_preco", { ascending: false })
-          .range(from, to);
-        const rows = (data as TabelaPreco[]) ?? [];
+        let rows: TabelaPreco[] | null = null;
+        for (let tentativa = 0; tentativa < 3; tentativa++) {
+          const { data, error } = await comercialDb.from("comercial_tabela_precos")
+            .select("empreendimento, num_lote, data_preco, preco_av")
+            .not("empreendimento", "is", null)
+            .not("num_lote", "is", null)
+            .not("data_preco", "is", null)
+            .not("preco_av", "is", null)
+            .order("empreendimento")
+            .order("num_lote")
+            .order("data_preco", { ascending: false })
+            .range(from, to);
+          if (!error) { rows = (data as TabelaPreco[]) ?? []; break; }
+          if (tentativa < 2) await new Promise((r) => setTimeout(r, 400 * (tentativa + 1)));
+        }
+        if (rows === null) { falhou = true; break; } // página falhou após 3 tentativas
         all = all.concat(rows);
         if (rows.length < pageSize) break;
         page++;
       }
       setTabelaPrecos(all);
+      if (falhou) {
+        toast({
+          title: "Tabela de preços incompleta",
+          description: "Não consegui carregar todos os lotes. Recarregue a página (Ctrl+F5) e tente de novo.",
+          variant: "destructive",
+        });
+      }
     })();
     // Carrega mapa id->nome dos empreendimentos do CRM
     crmDb.from("crm_empreendimentos").select("id, nome").then(({ data }) => {
