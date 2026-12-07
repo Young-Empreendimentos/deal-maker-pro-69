@@ -38,6 +38,8 @@ import {
 import {
   PERSONAS,
   PERSONA_POR_INBOX,
+  NO_AR,
+  estaNoAr,
   personaDaInbox,
   aberturaAdaptativa,
   veioDeAnuncio,
@@ -122,6 +124,15 @@ export interface Decisao {
  * Etapa 1 — preparar
  * ------------------------------------------------------------------ */
 
+/**
+ * O motivo que vai para o log quando o consultor ainda não foi solto.
+ * Fica explícito de propósito: lendo o log dá para saber que o bot calou
+ * porque é piloto, não porque deu errado.
+ */
+function foraDoPiloto(consultora: string): string {
+  return `${consultora} ainda não está no ar (no ar: ${NO_AR.join(", ")})`;
+}
+
 export function preparar(e: EntradaDoBot): Preparo {
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
 
@@ -134,6 +145,9 @@ export function preparar(e: EntradaDoBot): Preparo {
   const persona = PERSONAS[e.consultora];
   if (!persona) {
     return { etapa: "calar", motivo: `sem persona para "${e.consultora}"` };
+  }
+  if (!estaNoAr(e.consultora)) {
+    return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
   }
 
   const jaEnviadas = e.mensagensJaEnviadas ?? 0;
@@ -259,6 +273,7 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
   if (!persona) {
     return calar(e, `sem persona para "${e.consultora}"`);
   }
+  if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
 
   const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
 
@@ -414,6 +429,7 @@ export function decidirBomDia(e: EntradaDoBomDia): Decisao {
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
   const persona = PERSONAS[e.consultora];
   if (!persona) return calar(e, 'sem persona para "' + e.consultora + '"');
+  if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
 
   const av = devoMandarBomDia(e, agora);
   if (!av.deve) return calar(e, av.motivo);
@@ -468,6 +484,8 @@ export const BotPlantao = {
   FRASES,
   PERSONAS,
   PERSONA_POR_INBOX,
+  NO_AR,
+  estaNoAr,
   personaDaInbox,
   ALVO_CHARS,
   MAX_CHARS,

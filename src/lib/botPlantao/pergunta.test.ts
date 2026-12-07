@@ -1,7 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { classificarPergunta } from "./pergunta";
 import { concluir, decidirSemIA, preparar } from "./n8nEntry";
-import { PERSONAS } from "./abertura";
+import { PERSONAS, NO_AR } from "./abertura";
+
+// Estes testes são do CONTEÚDO (endereço, frases, e-mail de cada um), não
+// do piloto. Com só o Diego no ar os outros calariam e o teste não diria
+// nada sobre o que ele deveria falar. Quem guarda o piloto é piloto.test.ts.
+beforeAll(() => {
+  for (const chave of Object.keys(PERSONAS)) {
+    if (!NO_AR.includes(chave)) NO_AR.push(chave);
+  }
+});
+afterAll(() => {
+  NO_AR.splice(0, NO_AR.length, "diego");
+});
 import { validar } from "./estilo";
 import { FRASES } from "./frases";
 

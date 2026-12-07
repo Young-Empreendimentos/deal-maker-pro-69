@@ -363,6 +363,32 @@ for (const arquivo of ARQUIVOS) {
       );
     }
 
+    // ⚠️ O PILOTO. Ter persona não basta: só quem está em NO_AR fala.
+    // Sem isto, soltar o bot atinge as seis conversas de uma vez.
+    {
+      const CAIXA = { helen: 3, joana: 4, andreza: 5, bernardo: 15, luciane: 17 };
+      const foraDoAr = Object.keys(CAIXA);
+      for (const consultora of foraDoAr) {
+        try {
+          const j = rodarCodeNode(decisor.parameters.jsCode, {
+            json: { ja_respondeu: false, ja_enviadas: 0 },
+            // O nó tira o consultor da CAIXA, não deste campo — por isso a
+            // caixa vai junto, senão o teste conferia o Diego cinco vezes.
+            porNo: {
+              "Normalizar entrada": { ...entrada, consultora, inbox_id: CAIXA[consultora] },
+            },
+            agora: NOITE,
+          })[0].json;
+          const calou = !(Array.isArray(j.mensagens) && j.mensagens.length > 0);
+          (calou ? ok : erro)(
+            `${consultora} está fora do piloto -> ${calou ? 'cala' : 'FALOU (errado!)'}`,
+          );
+        } catch (e) {
+          erro(`piloto (${consultora}) estourou: ${e.message}`);
+        }
+      }
+    }
+
     // e no expediente tem que calar, mesmo com tudo certo
     const r3 = rodarCodeNode(decisor.parameters.jsCode, {
       json: { ja_respondeu: false, ja_enviadas: 0 },
@@ -483,10 +509,10 @@ for (const arquivo of ARQUIVOS) {
       );
     }
 
+    // Só o Diego está no ar; os outros calam antes de chegar no e-mail.
+    // O roteamento dos seis é conferido em followup.test.ts.
     const porConsultor = [
       ["diego", "diego@youngempreendimentos.com.br"],
-      ["luciane", "luciane@youngempreendimentos.com.br"],
-      ["bernardo", "bernardo@youngempreendimentos.com.br"],
     ];
     for (const [consultora, esperado] of porConsultor) {
       try {

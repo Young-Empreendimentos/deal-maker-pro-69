@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 03/12/2026, 10:53:04 (BRT)
+ * Gerado em: 07/12/2026, 09:59:09 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -361,6 +361,10 @@ var BotPlantao = (() => {
     diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
     bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" }
   };
+  var NO_AR = ["diego"];
+  function estaNoAr(chave) {
+    return NO_AR.includes(chave);
+  }
   var PERSONA_POR_INBOX = {
     3: "helen",
     4: "joana",
@@ -727,6 +731,9 @@ Escreva a pr\xF3xima mensagem.`;
 
   // src/lib/botPlantao/n8nEntry.ts
   var LIMITE_MENSAGENS_POR_CONVERSA = 6;
+  function foraDoPiloto(consultora) {
+    return `${consultora} ainda n\xE3o est\xE1 no ar (no ar: ${NO_AR.join(", ")})`;
+  }
   function preparar(e) {
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     if (!botPodeFalar(agora)) {
@@ -738,6 +745,9 @@ Escreva a pr\xF3xima mensagem.`;
     const persona = PERSONAS[e.consultora];
     if (!persona) {
       return { etapa: "calar", motivo: `sem persona para "${e.consultora}"` };
+    }
+    if (!estaNoAr(e.consultora)) {
+      return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
     }
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
     if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
@@ -825,6 +835,7 @@ Escreva a pr\xF3xima mensagem.`;
     if (!persona) {
       return calar(e, `sem persona para "${e.consultora}"`);
     }
+    if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
     const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
     if (visita) {
       const r2 = agendar(visita, {
@@ -917,6 +928,7 @@ Escreva a pr\xF3xima mensagem.`;
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     const persona = PERSONAS[e.consultora];
     if (!persona) return calar(e, 'sem persona para "' + e.consultora + '"');
+    if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
     const av = devoMandarBomDia(e, agora);
     if (!av.deve) return calar(e, av.motivo);
     const d = montar(e, mensagensDeBomDia(e.nomeCliente), "bom_dia");
@@ -959,6 +971,8 @@ Escreva a pr\xF3xima mensagem.`;
     FRASES,
     PERSONAS,
     PERSONA_POR_INBOX,
+    NO_AR,
+    estaNoAr,
     personaDaInbox,
     ALVO_CHARS,
     MAX_CHARS,

@@ -33,6 +33,38 @@ no n8n (Credentials → Chave Comercial).
 
 ---
 
+## Quem está no ar: só o Diego
+
+✅ Elen (07/12/2026): *"vamos ativar primeiro do Diego, certo?"*
+
+Ter persona cadastrada **não basta**. O bot só fala no nome de quem está na
+lista `NO_AR`, em `src/lib/botPlantao/abertura.ts`:
+
+```ts
+export const NO_AR: string[] = ["diego"];
+```
+
+Para os outros cinco o bot **cala**, nos três fluxos, e grava o motivo no log:
+`helen ainda não está no ar (no ar: diego)`. O log mostra o que ele **teria**
+feito para elas sem mandar nada — serve de ensaio de graça.
+
+A razão é simples: a primeira mensagem errada atinge **uma** conversa, não seis.
+
+### Para soltar mais gente
+
+Acrescente a chave na lista e rode `npm run bot:check`. É a única linha que muda
+— **o n8n não precisa ser tocado**, porque a trava está no código que já está
+dentro dos nós. Depois é só reimportar os fluxos.
+
+A conferência tem um teste que quebra de propósito quando a lista muda
+(`piloto.test.ts`): soltar gente tem que ser decisão, não descuido. Ele também
+pega erro de digitação na lista, que calaria o bot sem ninguém notar.
+
+⚠️ A caixa do Chatwoot é quem diz de quem é a conversa, não o nome. Diego é a
+caixa **11**; o mapa inteiro está em `PERSONA_POR_INBOX`.
+
+---
+
 ## Passo 1 — criar a tabela no banco
 
 Rode `sql/bot_plantao.sql` no SQL Editor do Supabase (ou como migração).

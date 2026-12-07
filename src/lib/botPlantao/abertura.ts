@@ -138,6 +138,25 @@ export const PERSONAS: Record<string, Persona> = {
 };
 
 /**
+ * QUEM ESTÁ NO AR.
+ *
+ * Ter persona cadastrada não basta: o consultor precisa estar NESTA lista.
+ * Para todos os outros o bot cala, em todos os três fluxos, e grava o
+ * motivo no log — dá para ler o que ele TERIA feito sem mandar nada.
+ *
+ * Começamos só com o Diego (decisão da Elen, 07/12/2026): um consultor
+ * de cada vez, para a primeira mensagem errada atingir uma conversa e
+ * não seis. Para soltar mais gente, acrescente a chave aqui — é a única
+ * linha que muda, e o n8n não precisa ser tocado.
+ */
+export const NO_AR: string[] = ["diego"];
+
+/** O bot pode falar no nome dessa pessoa? */
+export function estaNoAr(chave: string): boolean {
+  return NO_AR.includes(chave);
+}
+
+/**
  * Caixa do Chatwoot → persona. É o que o webhook do Chatwoot entrega
  * (`inbox.id`), e é por onde o bot sabe quem ele está sendo.
  *
