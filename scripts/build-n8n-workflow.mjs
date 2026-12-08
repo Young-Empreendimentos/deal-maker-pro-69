@@ -281,8 +281,8 @@ const consultora = BotPlantao.PERSONA_POR_INBOX[Number(l.inbox_id)];
 
 if (!consultora) {
   return [{ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
-                    motivo: 'caixa ' + l.inbox_id + ' não é de vendas',
-                    log: 'CALA: caixa não é de vendas' } }];
+                    motivo: 'caixa ' + l.inbox_id + ' não está no bot (sem persona cadastrada)',
+                    log: 'CALA: caixa ' + l.inbox_id + ' sem persona' } }];
 }
 
 const d = BotPlantao.decidirSemIA({
