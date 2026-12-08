@@ -23,22 +23,20 @@
     },
     {
       "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
         "method": "POST",
-        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_followup_manha",
+        "url": "https://vvtympzatclvjaqucebr.supabase.co/rest/v1/rpc/bot_plantao_followup_manha",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "apikey",
-              "value": "={{ $env.SUPABASE_SECRET }}"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.SUPABASE_SECRET }}"
-            },
-            {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Content-Profile",
+              "value": "crm"
             }
           ]
         },
@@ -57,7 +55,13 @@
       "position": [
         220,
         300
-      ]
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "sAvkHSE2Xmexrzyh",
+          "name": "Supabase account 2"
+        }
+      }
     },
     {
       "parameters": {
@@ -165,15 +169,13 @@
     },
     {
       "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "method": "POST",
-        "url": "={{ $env.EVOLUTION_URL }}/message/sendText/{{ $json.instancia }}",
+        "url": "=https://evolution-api-production-896d.up.railway.app/message/sendText/{{ $json.instancia }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "apikey",
-              "value": "={{ $env.EVOLUTION_API_KEY }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -198,7 +200,13 @@
       "position": [
         1760,
         200
-      ]
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ht0rPUxWazaeso4V",
+          "name": "Evolution - Bot de Plantao"
+        }
+      }
     },
     {
       "parameters": {
@@ -215,19 +223,13 @@
     },
     {
       "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
         "method": "POST",
-        "url": "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        "url": "https://vvtympzatclvjaqucebr.supabase.co/rest/v1/bot_plantao_log",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "apikey",
-              "value": "={{ $env.SUPABASE_SECRET }}"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.SUPABASE_SECRET }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -260,7 +262,13 @@
       "position": [
         1320,
         420
-      ]
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "sAvkHSE2Xmexrzyh",
+          "name": "Supabase account 2"
+        }
+      }
     }
   ],
   "connections": {

@@ -10,26 +10,111 @@ Passo a passo para colocar no ar. O projeto e as decisões estão em
 
 ## Antes de começar
 
-No n8n, em Settings → Variables (ou nas variáveis de ambiente da instância):
+⛔ **Esquece variável de ambiente.** Conferido na instância dela em
+07–08/12/2026: rodando um nó só de leitura, o `$env` devolve **"access to env
+vars denied"** (ela sobe com `N8N_BLOCK_ENV_ACCESS_IN_NODE` ligado), e a aba
+**Variables** mostra *"Upgrade to unlock variables"* — é recurso de plano pago.
+Os dois caminhos estão fechados.
 
-| Variável | O que é | Onde achar |
-|---|---|---|
-| `SUPABASE_URL` | `https://vvtympzatclvjaqucebr.supabase.co` | — |
-| `SUPABASE_SECRET` | chave secreta `sb_secret_…` | painel do Supabase → API keys |
-| `CHATWOOT_URL` | `https://chatwoot-production-1787.up.railway.app` | — |
-| `CHATWOOT_ACCOUNT_ID` | `1` | — |
-| `CHATWOOT_API_TOKEN` | token da API do Chatwoot | perfil do Chatwoot |
-| `EVOLUTION_URL` | URL da Evolution API | Railway |
-| `EVOLUTION_API_KEY` | chave global da Evolution | Railway |
-| `GEMINI_API_KEY` | só na fase 2 (com IA) | Google AI Studio → API keys |
+✅ Elen (07/12/2026), diante das duas saídas: **"Credenciais do n8n"** — em vez
+de abrir a trava na Railway, que destravaria a leitura de variável para
+qualquer nó de código de qualquer fluxo dela (inclusive a senha do Postgres).
 
-⚠️ Chave secreta **nunca** no corpo do nó nem em arquivo do repositório — só na
-variável do n8n.
+Então **os fluxos não têm mais nenhum `$env`**. Endereço, que não é segredo,
+está escrito no gerador; segredo fica guardado na credencial do n8n, que o
+fluxo só aponta pelo id. É o mesmo padrão dos outros bots dela (SIENGE API e
+Resend API já são `Header Auth`).
 
-O aviso de visita usa a credencial de e-mail que o n8n **já tem**: a
-`gmailOAuth2` **"Chave Comercial"** (remetente `comercial@`), a mesma de outros
-6 fluxos ativos. Não precisa criar nada; só confirmar que ela ainda está válida
-no n8n (Credentials → Chave Comercial).
+| Nó | Credencial | Tipo | Precisa fazer? |
+|---|---|---|---|
+| Buscar estado / Buscar leads novos / Buscar quem não respondeu / Gravar no log | **Supabase account 2** | Supabase API | não, já existia |
+| Chamar IA (só fase 2) | **Gemini API AI Studio account** | Google Gemini(PaLM) Api | não, já existia |
+| Enviar pelo Chatwoot | **Chatwoot - Bot de Plantao** | Header Auth | ⚠️ **colar o token** |
+| Enviar pela Evolution | **Evolution - Bot de Plantao** | Header Auth | ⚠️ **colar a chave** |
+| Avisar a consultora (e-mail) | **Chave Comercial** | Gmail OAuth2 | não, já existia |
+
+As duas de Header Auth foram criadas **vazias** em 08/12/2026, já com o nome do
+cabeçalho certo (`api_access_token` para o Chatwoot, `apikey` para a Evolution).
+Falta só abrir cada uma no n8n e colar o valor no campo **Value**:
+
+- **Chatwoot**: token da API, no perfil do Chatwoot → Access Token.
+- **Evolution**: a chave global (`AUTHENTICATION_API_KEY`), nas variáveis da
+  Railway do serviço `evolution-api-production-896d`.
+
+⚠️ **Chave que aparece em conversa é chave queimada.** O valor vai direto do
+lugar de origem para o campo do n8n — não passa por aqui, nem por arquivo do
+repositório, nem pelo corpo do nó.
+
+Os endereços que ficaram escritos no gerador (não são segredo):
+
+| Para que | Endereço |
+|---|---|
+| Supabase | `https://vvtympzatclvjaqucebr.supabase.co` |
+| Chatwoot | `https://chatwoot-production-1787.up.railway.app`, conta `1` |
+| Evolution | `https://evolution-api-production-896d.up.railway.app` |
+
+ℹ️ A credencial **Gemini** do n8n manda a chave como `?key=` **na URL**, não
+como cabeçalho — é assim que o n8n faz, e é o que os outros fluxos Gemini dela
+já fazem. Por isso o nó "Chamar IA" **não** manda mais `x-goog-api-key` na mão:
+se mandasse, iriam as duas e o Google recusaria. A conferência trava se alguém
+puser de volta.
+
+ℹ️ O endereço da Evolution não estava escrito em lugar nenhum do repositório —
+foi lido de um fluxo dela que já manda WhatsApp (o **Bot WhatsApp financeiro**).
+Vale notar que aquele fluxo guarda a `apikey` **escrita dentro do nó**, em texto
+puro. O bot de plantão não faz isso.
+
+---
+
+## O schema `crm`, que quase deixou o bot mudo
+
+As três funções e a tabela de log do bot moram no schema **`crm`**, não no
+`public`. O PostgREST só sai do `public` se receber o cabeçalho
+**`Content-Profile: crm`** — e os três nós de RPC estavam sem ele.
+
+O que acontecia, rodando de verdade no n8n dela em 08/12/2026:
+
+```json
+{ "code": "PGRST202",
+  "message": "Could not find the function public.bot_plantao_leads_novos(p_horas)" }
+```
+
+⚠️ **E o fluxo seguia verde.** A guarda que protege contra resposta ruim do
+banco (`.filter(l => l && l.telefone ...)`) lê esse erro como *lista vazia* —
+ou seja, "ninguém na fila". O bot nunca falaria com ninguém, nunca daria erro,
+e o log ficaria limpo. É exatamente o tipo de falha que a gente mais teme:
+**calada e com cara de certa.**
+
+Corrigido: os três nós de RPC mandam `Content-Profile: crm`, e a conferência
+passou a exigir esse cabeçalho em todo nó que fala com o Supabase.
+
+Depois do conserto, o mesmo nó devolveu **4 leads de verdade** do banco.
+
+---
+
+## As caixas que o bot não conhece
+
+Conferido no banco em 08/12/2026 (`crm.crm_atendimento_inbox`), com os
+cadastros dos últimos 30 dias:
+
+| Caixa | Quem atende | Leads em 30 dias | Tem persona? |
+|---|---|---|---|
+| 3 | Helen | 172 | sim |
+| 4 | Joana | 147 | sim |
+| 5 | Comercial Erico (Andreza) | 159 | sim |
+| 11 | **Diego** | 52 | sim — **no ar** |
+| 12 | Carolini | **205** | ❌ não |
+| 14 | Andreice | 14 | ❌ não |
+| 15 | Bernardo | 66 | sim |
+| 16 | Tuane (instância Silvia) | 0 | ❌ não |
+| 17 | Luciane | 115 | sim |
+
+Sem persona, o bot **cala** — é o comportamento certo, ele não inventa nome.
+Mas vale saber: a **Carolini é quem mais recebe lead** da casa e o bot não a
+conhece. Foi dela, aliás, que saiu o molde de abertura que todos usam.
+
+Hoje isso não muda nada, porque só o Diego está no ar. Vira decisão quando
+for soltar mais gente.
 
 ---
 

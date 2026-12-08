@@ -178,6 +178,43 @@ for (const arquivo of ARQUIVOS) {
   }
   ok(`${codeNodes.length} Code nodes compilam, nenhum com 'mode'`);
 
+  // ⚠️ O $env está BLOQUEADO na instância dela ("access to env vars
+  // denied") e Variables é plano pago. Se voltar $env para o JSON, o
+  // fluxo inteiro morre no primeiro nó. Quem guarda segredo é a
+  // credencial do n8n — e ela precisa estar apontada em TODO nó HTTP.
+  {
+    const cru = JSON.stringify(wf);
+    (!cru.includes("$env") ? ok : erro)(
+      "nenhum $env no fluxo (a instância dela bloqueia)",
+    );
+    const https = wf.nodes.filter((n) => n.type === "n8n-nodes-base.httpRequest");
+    for (const n of https) {
+      const c = Object.values(n.credentials || {})[0];
+      const tipo = n.parameters?.nodeCredentialType || n.parameters?.genericAuthType;
+      (c && c.id && c.name && tipo ? ok : erro)(
+        `${n.name}: credencial ${c ? `${c.name} (${tipo})` : "FALTANDO"}`,
+      );
+    }
+    // ⚠️ As funções e a tabela do bot vivem no schema `crm`, NÃO no
+    // `public`. Sem o Content-Profile o PostgREST devolve PGRST202, o
+    // fluxo lê como "ninguém na fila" e termina VERDE sem falar com
+    // ninguém — calado e errado. Pego ao vivo no n8n dela em 08/12/2026.
+    for (const n of https.filter((n) => /supabase.co/.test(String(n.parameters?.url || "")))) {
+      const cab = n.parameters?.headerParameters?.parameters || [];
+        const perfil = cab.find((p) => p.name === "Content-Profile");
+        (perfil?.value === "crm" ? ok : erro)(
+          `${n.name}: Content-Profile ${perfil ? perfil.value : "FALTANDO (vai cair no schema public)"}`,
+      );
+    }
+
+    // E segredo nenhum pode ter vazado para dentro do JSON.
+    const vazou = cru.match(/sb_secret_[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]{10,}/);
+    (!vazou ? ok : erro)(
+      vazou ? "SEGREDO DENTRO DO JSON GERADO" : "nenhum segredo no JSON gerado",
+    );
+  }
+
+
   // --- os dois fluxos de horário: banco ruim não pode virar envio ---
   // Aqui a guarda é o .filter(l => l && l.telefone && ...): resposta de erro do
   // PostgREST não tem telefone, então vira ZERO item e nada é enviado. Isto
@@ -493,12 +530,15 @@ for (const arquivo of ARQUIVOS) {
     if (noIA) {
       const corpo = noIA.parameters?.jsonBody ?? "";
       const url = noIA.parameters?.url ?? "";
-      const chave = JSON.stringify(noIA.parameters?.headerParameters ?? {});
+      const cab = JSON.stringify(noIA.parameters?.headerParameters ?? {});
       (url.includes("gemini-3.5-flash-lite:generateContent") ? ok : erro)(
         `modelo: ${url.split('/').pop() || url}`,
       );
-      (chave.includes("GEMINI_API_KEY") && chave.includes("x-goog-api-key") ? ok : erro)(
-        "a chave vai no cabeçalho do Google",
+      // A credencial googlePalmApi do n8n manda a chave como ?key= na URL.
+      // Se alguém voltar a pôr x-goog-api-key na mão, vão as duas e o
+      // Google recusa — então o cabeçalho tem que estar LIMPO.
+      (!cab.includes("goog-api-key") ? ok : erro)(
+        "a chave do Gemini não está no cabeçalho na mão",
       );
       (corpo.includes("thinkingLevel: 'minimal'") ? ok : erro)(
         "raciocínio no mínimo",

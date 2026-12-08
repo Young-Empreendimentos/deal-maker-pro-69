@@ -70,8 +70,15 @@ const seEhVerdade = (nome, expressao, pos) =>
     pos,
   );
 
-const http = (nome, parameters, pos) =>
-  no(nome, "n8n-nodes-base.httpRequest", 4.2, parameters, pos);
+// O __cred vira os campos de autenticação do nó + a credencial do n8n.
+// Segredo nenhum passa por aqui: o n8n guarda o valor, o fluxo só aponta.
+const http = (nome, parameters, pos) => {
+  const { __cred, ...resto } = parameters;
+  if (!__cred) throw new Error(`nó HTTP sem credencial: ${nome}`);
+  return no(nome, "n8n-nodes-base.httpRequest", 4.2, { ...__cred.auth, ...resto }, pos, {
+    credentials: __cred.credenciais,
+  });
+};
 
 /* ---------------------------------------------------------------- *
  * Corpo dos Code nodes
@@ -329,8 +336,46 @@ const GMAIL_COMERCIAL = {
   gmailOAuth2: { id: "rhzl4WyoCwpAXDPM", name: "Chave Comercial" },
 };
 
-const SUPA = "={{ $env.SUPABASE_URL }}";
-const CHAVE = "={{ $env.SUPABASE_SECRET }}";
+/* ---------------------------------------------------------------- *
+ * ENDEREÇOS E CREDENCIAIS
+ *
+ * ⛔ Conferido na instância dela em 08/12/2026: `$env` responde
+ * "access to env vars denied" (N8N_BLOCK_ENV_ACCESS_IN_NODE ligado) e a
+ * aba Variables é de plano pago. Os dois caminhos de variável estão
+ * fechados — então o fluxo não pode depender de nenhum dos dois.
+ *
+ * O que funciona ali, e o que os outros bots dela já usam, é CREDENCIAL
+ * do n8n. O endereço (que não é segredo) fica aqui; o segredo fica
+ * guardado no n8n e nunca encosta neste arquivo nem no JSON gerado.
+ * ---------------------------------------------------------------- */
+
+const SUPA = "https://vvtympzatclvjaqucebr.supabase.co";
+// Lido de um fluxo dela que já manda WhatsApp (Bot WhatsApp financeiro).
+const EVOLUTION = "https://evolution-api-production-896d.up.railway.app";
+const CHATWOOT = "https://chatwoot-production-1787.up.railway.app";
+const CHATWOOT_CONTA = 1;
+
+// Já existiam na instância dela, em uso por outros fluxos.
+const CRED_SUPABASE = {
+  auth: { authentication: "predefinedCredentialType", nodeCredentialType: "supabaseApi" },
+  credenciais: { supabaseApi: { id: "sAvkHSE2Xmexrzyh", name: "Supabase account 2" } },
+};
+// Atenção: a credencial googlePalmApi do n8n manda a chave como ?key= na
+// URL, não como cabeçalho. É o padrão dele e o mesmo dos outros fluxos
+// Gemini dela — por isso o nó NÃO manda mais x-goog-api-key na mão.
+const CRED_GEMINI = {
+  auth: { authentication: "predefinedCredentialType", nodeCredentialType: "googlePalmApi" },
+  credenciais: { googlePalmApi: { id: "ykiZltvtxuQ7t8xk", name: "Gemini API AI Studio account" } },
+};
+// Criadas em 08/12/2026, vazias: a Elen cola o valor no n8n.
+const CRED_CHATWOOT = {
+  auth: { authentication: "genericCredentialType", genericAuthType: "httpHeaderAuth" },
+  credenciais: { httpHeaderAuth: { id: "zCWT2OZj9fu56AsM", name: "Chatwoot - Bot de Plantao" } },
+};
+const CRED_EVOLUTION = {
+  auth: { authentication: "genericCredentialType", genericAuthType: "httpHeaderAuth" },
+  credenciais: { httpHeaderAuth: { id: "ht0rPUxWazaeso4V", name: "Evolution - Bot de Plantao" } },
+};
 
 function montar(comIA) {
   seq = 0;
@@ -363,14 +408,14 @@ function montar(comIA) {
     http(
       "Buscar estado",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: `=${"{{ $env.SUPABASE_URL }}"}/rest/v1/rpc/bot_plantao_estado`,
+        url: `${SUPA}/rest/v1/rpc/bot_plantao_estado`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
             { name: "Accept", value: "application/vnd.pgrst.object+json" },
           ],
         },
@@ -398,12 +443,12 @@ function montar(comIA) {
       http(
         "Chamar IA",
         {
+          __cred: CRED_GEMINI,
           method: "POST",
           url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
           sendHeaders: true,
           headerParameters: {
             parameters: [
-              { name: "x-goog-api-key", value: "={{ $env.GEMINI_API_KEY }}" },
               { name: "Content-Type", value: "application/json" },
             ],
           },
@@ -455,12 +500,12 @@ function montar(comIA) {
     http(
       "Enviar pelo Chatwoot",
       {
+        __cred: CRED_CHATWOOT,
         method: "POST",
-        url: "={{ $env.CHATWOOT_URL }}/api/v1/accounts/{{ $env.CHATWOOT_ACCOUNT_ID }}/conversations/{{ $json.conversationId }}/messages",
+        url: `=${CHATWOOT}/api/v1/accounts/${CHATWOOT_CONTA}/conversations/{{ $json.conversationId }}/messages`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "api_access_token", value: "={{ $env.CHATWOOT_API_TOKEN }}" },
             { name: "Content-Type", value: "application/json" },
           ],
         },
@@ -513,13 +558,12 @@ nos.push(code("Montar registro", GRAVAR, [1980, 420]));
     http(
       "Gravar no log",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        url: `${SUPA}/rest/v1/bot_plantao_log`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
             { name: "Content-Profile", value: "crm" },
             { name: "Prefer", value: "return=minimal" },
@@ -578,14 +622,14 @@ function montarOutbound() {
     http(
       "Buscar leads novos",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_leads_novos",
+        url: `${SUPA}/rest/v1/rpc/bot_plantao_leads_novos`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
           ],
         },
         sendBody: true,
@@ -626,12 +670,12 @@ function montarOutbound() {
     http(
       "Enviar pela Evolution",
       {
+        __cred: CRED_EVOLUTION,
         method: "POST",
-        url: "={{ $env.EVOLUTION_URL }}/message/sendText/{{ $json.instancia }}",
+        url: `=${EVOLUTION}/message/sendText/{{ $json.instancia }}`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: "={{ $env.EVOLUTION_API_KEY }}" },
             { name: "Content-Type", value: "application/json" },
           ],
         },
@@ -649,13 +693,12 @@ function montarOutbound() {
     http(
       "Gravar no log",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        url: `${SUPA}/rest/v1/bot_plantao_log`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
             { name: "Content-Profile", value: "crm" },
             { name: "Prefer", value: "return=minimal" },
@@ -720,14 +763,14 @@ function montarFollowUpManha() {
     http(
       "Buscar quem nao respondeu",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_followup_manha",
+        url: `${SUPA}/rest/v1/rpc/bot_plantao_followup_manha`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
           ],
         },
         options: { response: { response: { neverError: true } } },
@@ -765,12 +808,12 @@ function montarFollowUpManha() {
     http(
       "Enviar pela Evolution",
       {
+        __cred: CRED_EVOLUTION,
         method: "POST",
-        url: "={{ $env.EVOLUTION_URL }}/message/sendText/{{ $json.instancia }}",
+        url: `=${EVOLUTION}/message/sendText/{{ $json.instancia }}`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: "={{ $env.EVOLUTION_API_KEY }}" },
             { name: "Content-Type", value: "application/json" },
           ],
         },
@@ -788,13 +831,12 @@ function montarFollowUpManha() {
     http(
       "Gravar no log",
       {
+        __cred: CRED_SUPABASE,
         method: "POST",
-        url: "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        url: `${SUPA}/rest/v1/bot_plantao_log`,
         sendHeaders: true,
         headerParameters: {
           parameters: [
-            { name: "apikey", value: CHAVE },
-            { name: "Authorization", value: "=Bearer {{ $env.SUPABASE_SECRET }}" },
             { name: "Content-Type", value: "application/json" },
             { name: "Content-Profile", value: "crm" },
             { name: "Prefer", value: "return=minimal" },

@@ -33,22 +33,20 @@
     },
     {
       "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
         "method": "POST",
-        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/bot_plantao_estado",
+        "url": "https://vvtympzatclvjaqucebr.supabase.co/rest/v1/rpc/bot_plantao_estado",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "apikey",
-              "value": "={{ $env.SUPABASE_SECRET }}"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.SUPABASE_SECRET }}"
-            },
-            {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Content-Profile",
+              "value": "crm"
             },
             {
               "name": "Accept",
@@ -74,7 +72,13 @@
       "position": [
         440,
         300
-      ]
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "sAvkHSE2Xmexrzyh",
+          "name": "Supabase account 2"
+        }
+      }
     },
     {
       "parameters": {
@@ -126,15 +130,13 @@
     },
     {
       "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
         "method": "POST",
         "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "x-goog-api-key",
-              "value": "={{ $env.GEMINI_API_KEY }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -160,7 +162,13 @@
       "position": [
         1100,
         200
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ykiZltvtxuQ7t8xk",
+          "name": "Gemini API AI Studio account"
+        }
+      }
     },
     {
       "parameters": {
@@ -266,15 +274,13 @@
     },
     {
       "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "method": "POST",
-        "url": "={{ $env.CHATWOOT_URL }}/api/v1/accounts/{{ $env.CHATWOOT_ACCOUNT_ID }}/conversations/{{ $json.conversationId }}/messages",
+        "url": "=https://chatwoot-production-1787.up.railway.app/api/v1/accounts/1/conversations/{{ $json.conversationId }}/messages",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "={{ $env.CHATWOOT_API_TOKEN }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -299,7 +305,13 @@
       "position": [
         2640,
         200
-      ]
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "zCWT2OZj9fu56AsM",
+          "name": "Chatwoot - Bot de Plantao"
+        }
+      }
     },
     {
       "parameters": {
@@ -377,19 +389,13 @@
     },
     {
       "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
         "method": "POST",
-        "url": "={{ $env.SUPABASE_URL }}/rest/v1/bot_plantao_log",
+        "url": "https://vvtympzatclvjaqucebr.supabase.co/rest/v1/bot_plantao_log",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "apikey",
-              "value": "={{ $env.SUPABASE_SECRET }}"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.SUPABASE_SECRET }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -422,7 +428,13 @@
       "position": [
         2200,
         420
-      ]
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "sAvkHSE2Xmexrzyh",
+          "name": "Supabase account 2"
+        }
+      }
     }
   ],
   "connections": {
