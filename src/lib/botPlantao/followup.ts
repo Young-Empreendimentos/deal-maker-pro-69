@@ -25,7 +25,7 @@
  */
 
 import { emBRT } from "./janela";
-import { frase } from "./frases";
+import { frase, type Idioma } from "./frases";
 
 /** Começo da janela do bom dia (BRT). */
 export const BOM_DIA_HORA = 7;
@@ -38,6 +38,15 @@ export const BOM_DIA_MINUTO_INICIO = 40;
 export const INTERVALO_MIN_MINUTOS = 60;
 
 export interface EstadoDoFollowUp {
+  /**
+   * A última coisa que o CLIENTE escreveu nesta conversa.
+   *
+   * Só serve para saber a língua. O bom dia é a única mensagem do bot que
+   * sai de outro fluxo, horas depois — sem isto ele falaria espanhol a noite
+   * inteira e "Bom dia!" às 7h45, que é pior do que nunca ter falado
+   * espanhol. Vem da `crm.bot_plantao_followup_manha()`.
+   */
+  ultimaDoCliente?: string;
   /** O bot já mandou o bom dia para este telefone neste plantão? */
   jaMandouBomDia?: boolean;
   /** O cliente respondeu alguma coisa depois que o bot falou? */
@@ -87,11 +96,21 @@ export function devoMandarBomDia(
  * As duas mensagens do bom dia. Texto fixo, nunca da IA:
  * ela não precisa escrever nada aqui, e é a mensagem mais delicada do bot.
  */
-export function mensagensDeBomDia(nomeCliente?: string): string[] {
+export function mensagensDeBomDia(
+  nomeCliente?: string,
+  idioma: Idioma = "pt",
+  quando: Date = new Date(),
+): string[] {
   const nome = primeiroNome(nomeCliente);
+  if (idioma === "es") {
+    return [
+      nome ? `¡Buen día, ${nome}! 😃` : "¡Buen día! 😃",
+      frase("bom_dia_retomada", quando, "es"),
+    ];
+  }
   return [
     nome ? `Bom dia, ${nome}! 😃` : "Bom dia! 😃",
-    frase("bom_dia_retomada"),
+    frase("bom_dia_retomada", quando),
   ];
 }
 

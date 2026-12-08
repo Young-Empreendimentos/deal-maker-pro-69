@@ -12,7 +12,9 @@
 import type { Persona } from "./abertura";
 import type { VisitaExtraida } from "./agendamento";
 import { ALVO_CHARS, MAX_CHARS, MAX_MENSAGENS } from "./estilo";
-import { frase, JEITO_DE_DIZER } from "./frases";
+import { frase, JEITO_DE_DIZER, type Idioma } from "./frases";
+import { JEITO_DE_DIZER_ES } from "./espanhol";
+import { ondeFicaNoIdioma } from "./abertura";
 import { emBRT, situacaoDoRelogio, DIAS_DA_SEMANA } from "./janela";
 
 export interface ContextoDaConversa {
@@ -32,6 +34,12 @@ export interface ContextoDaConversa {
    * pode falar amanha no escitorio ne."* Sem isto a IA chuta.
    */
   agora?: Date;
+  /**
+   * A língua da conversa. Decidida por `idioma.ts` a partir do que o CLIENTE
+   * escreveu. Em "es" o bot responde em espanhol — e as frases exatas que o
+   * prompt manda copiar também vêm em espanhol, senão ele misturaria as duas.
+   */
+  idioma?: Idioma;
 }
 
 /** Exemplos reais, usados como few-shot. */
@@ -50,12 +58,35 @@ export function promptDeSistema(ctx: ContextoDaConversa): string {
   const p = ctx.persona;
   const artigo = p.artigo === "a" ? "a consultora" : "o consultor";
   const agora = ctx.agora ?? new Date();
+  const idioma: Idioma = ctx.idioma ?? "pt";
   const m = emBRT(agora);
-  const jeito = JEITO_DE_DIZER[situacaoDoRelogio(agora)];
+  const jeito = (idioma === "es" ? JEITO_DE_DIZER_ES : JEITO_DE_DIZER)[
+    situacaoDoRelogio(agora)
+  ];
   const dia = DIAS_DA_SEMANA[m.diaSemana - 1];
   const hhmm = `${String(m.hora).padStart(2, "0")}h${String(m.minuto).padStart(2, "0")}`;
 
-  return `Você escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
+  /**
+   * ⚠️ A INSTRUÇÃO DE LÍNGUA VEM PRIMEIRO, E VEM DUAS VEZES.
+   *
+   * O resto do prompt é em português e os exemplos reais também são — é o
+   * tom do Diego que eles ensinam, e traduzir os exemplos jogaria fora a
+   * única amostra verdadeira que existe. Mas um prompt inteiro em português
+   * puxa a resposta para o português, então a ordem aparece no topo e de
+   * novo logo depois dos exemplos.
+   *
+   * As frases exatas que ele manda copiar já vêm em espanhol (`frase(...,
+   * idioma)`), então não há como ele copiar uma e sair bilíngue.
+   */
+  const ORDEM_ES = `⚠️ ATENÇÃO — LÍNGUA: o cliente escreve em ESPANHOL.
+ESCREVA TODAS AS MENSAGENS EM ESPANHOL, nunca em português.
+Espanhol de fronteira (Uruguai/Argentina): informal, "tú" (te, tu), NUNCA
+"usted". Diga "loteo" e "barrio", nunca "loteamiento". As frases exatas que
+este prompt manda copiar já estão em espanhol: copie-as como estão.
+
+`;
+
+  return `${idioma === "es" ? ORDEM_ES : ""}Você escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
 
 É fora do horário de expediente. Seu único objetivo é manter o interesse do cliente e marcar uma visita. Você NÃO vende, NÃO negocia e NÃO simula nada.
 
@@ -87,34 +118,34 @@ O QUE VOCÊ NUNCA PODE FAZER:
 - Inventar qualquer informação sobre o empreendimento. Se não souber, não fale.
 
 SE PERGUNTAREM DE VALOR, PARCELA OU SIMULAÇÃO, responda exatamente:
-"${frase("sem_valor_so_no_escritorio", agora)}"
+"${frase("sem_valor_so_no_escritorio", agora, idioma)}"
 
 SE PERGUNTAREM ALGO TÉCNICO que você não sabe, responda exatamente:
-"${frase("duvida_tecnica_amanha", agora)}"
+"${frase("duvida_tecnica_amanha", agora, idioma)}"
 
 DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
 de lead novo, depois de valor):
 
 SE PERGUNTAREM ONDE FICA, responda exatamente:
-${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
+${ondeFicaNoIdioma(ctx.persona, idioma) ? `"${ondeFicaNoIdioma(ctx.persona, idioma)}"` : "(não cadastrado: use a frase de dúvida técnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
-"${frase("dias_de_visita", agora)}"
+"${frase("dias_de_visita", agora, idioma)}"
 
 
 SOBRE FINANCIAMENTO você PODE falar da modalidade, porque não tem número.
 Use estas frases exatas, sem mudar nenhuma palavra:
-- "${frase("modalidade_pergunta", agora)}"
-- "${frase("modalidade_boleto", agora)}"
-- "${frase("modalidade_sem_burocracia", agora)}"
+- "${frase("modalidade_pergunta", agora, idioma)}"
+- "${frase("modalidade_boleto", agora, idioma)}"
+- "${frase("modalidade_sem_burocracia", agora, idioma)}"
 
 AGENDAMENTO:
 - Visita é de segunda a sábado, das 8h às 18h. Domingo não há atendimento.
 - Se o cliente aceitar um horário dentro disso, confirme com alegria e seja breve.
 - Se pedir horário fora disso, não recuse. Responda exatamente:
-  "${frase("visita_fora_do_horario", agora)}"
+  "${frase("visita_fora_do_horario", agora, idioma)}"
 - Se pedir domingo, responda exatamente:
-  "${frase("visita_domingo", agora)}"
+  "${frase("visita_domingo", agora, idioma)}"
 
 RESPONDA SÓ COM JSON, neste formato, sem mais nada:
 {"mensagens":["primeira","segunda opcional"],"visita":null}

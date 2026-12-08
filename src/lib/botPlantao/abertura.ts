@@ -24,6 +24,14 @@
  */
 
 import { emBRT, ehAlmoco } from "./janela";
+import type { Idioma } from "./frases";
+import {
+  saudacaoES,
+  primeiraMensagemES,
+  segundaMensagemES,
+  segundaMensagemComAnuncioES,
+  ONDE_FICA_ES,
+} from "./espanhol";
 
 export interface Persona {
   /** Como a pessoa se apresenta ao cliente. Nome curto, não o do crachá. */
@@ -190,8 +198,12 @@ export function personaDaInbox(inboxId: number): Persona | undefined {
  * **bom dia**, e a noite inteira — inclusive a madrugada — com **boa noite**,
  * que é como se fala de verdade em português.
  */
-export function saudacao(quando: Date = new Date()): string {
+export function saudacao(
+  quando: Date = new Date(),
+  idioma: Idioma = "pt",
+): string {
   const { hora } = emBRT(quando);
+  if (idioma === "es") return saudacaoES(hora);
   if (hora >= 18 || hora < 5) return "Boa noite";
   if (hora < 13) return "Bom dia"; // inclui a janela do almoço
   return "Boa tarde";
@@ -204,7 +216,9 @@ export function saudacao(quando: Date = new Date()): string {
 export function primeiraMensagem(
   nomeCliente?: string,
   quando: Date = new Date(),
+  idioma: Idioma = "pt",
 ): string {
+  if (idioma === "es") return primeiraMensagemES(emBRT(quando).hora, nomeCliente);
   const s = saudacao(quando);
   const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
   return `${cumprimento}\nVocê chegou até nós através de um anúncio? 😃`;
@@ -214,7 +228,8 @@ export function primeiraMensagem(
  * Segunda mensagem: apresentação + motivo + pergunta de qualificação.
  * Molde literal da Carolini, com nome e empreendimento trocados.
  */
-export function segundaMensagem(p: Persona): string {
+export function segundaMensagem(p: Persona, idioma: Idioma = "pt"): string {
+  if (idioma === "es") return segundaMensagemES(p);
   return (
     `Eu sou ${p.artigo} ${p.nome}, recebi o seu cadastro de interesse nos terrenos do ` +
     `${p.tipo} ${p.empreendimento}, para darmos andamento em seu atendimento. ` +
@@ -227,8 +242,28 @@ export function abertura(
   p: Persona,
   nomeCliente?: string,
   quando: Date = new Date(),
+  idioma: Idioma = "pt",
 ): string[] {
-  return [primeiraMensagem(nomeCliente, quando), segundaMensagem(p)];
+  return [
+    primeiraMensagem(nomeCliente, quando, idioma),
+    segundaMensagem(p, idioma),
+  ];
+}
+
+/**
+ * O "onde fica" da persona, na língua da conversa.
+ *
+ * ⚠️ Se a tradução não estiver cadastrada, devolve `undefined` — e o bot
+ * NÃO fala de localização, igual persona sem `ondeFica`. Endereço traduzido
+ * no susto vira endereço errado, e o cliente vai até lá.
+ */
+export function ondeFicaNoIdioma(
+  p: Persona,
+  idioma: Idioma = "pt",
+): string | undefined {
+  if (!p.ondeFica) return undefined;
+  if (idioma !== "es") return p.ondeFica;
+  return ONDE_FICA_ES[p.ondeFica];
 }
 
 /* ------------------------------------------------------------------ *
@@ -273,7 +308,11 @@ export function veioDeAnuncio(
 }
 
 /** Apresentação para quem já deixou claro que veio do anúncio. */
-export function segundaMensagemComAnuncio(p: Persona): string {
+export function segundaMensagemComAnuncio(
+  p: Persona,
+  idioma: Idioma = "pt",
+): string {
+  if (idioma === "es") return segundaMensagemComAnuncioES(p);
   return (
     `Eu sou ${p.artigo} ${p.nome}, do ${p.tipo} ${p.empreendimento}, que bom que você ` +
     `chegou pelo nosso anúncio! Gostaria de saber se já visitou o ${p.tipo} ` +
@@ -295,23 +334,26 @@ export function aberturaAdaptativa(
     primeiraMensagemDoLead?: string;
     referralDoMeta?: boolean;
     quando?: Date;
+    idioma?: Idioma;
   } = {},
 ): string[] {
   const { nomeCliente, primeiraMensagemDoLead, referralDoMeta, quando } = opcoes;
   const agora = quando ?? new Date();
+  const idioma: Idioma = opcoes.idioma ?? "pt";
 
   if (
     primeiraMensagemDoLead &&
     veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta)
   ) {
-    const s = saudacao(agora);
+    const s = saudacao(agora, idioma);
+    const comoVai = idioma === "es" ? "¿cómo estás?" : "tudo bem?";
     const cumprimento = nomeCliente
-      ? `${s} ${nomeCliente}, tudo bem?`
-      : `${s}, tudo bem?`;
-    return [cumprimento, segundaMensagemComAnuncio(p)];
+      ? `${s} ${nomeCliente}, ${comoVai}`
+      : `${s}, ${comoVai}`;
+    return [cumprimento, segundaMensagemComAnuncio(p, idioma)];
   }
 
-  return abertura(p, nomeCliente, agora);
+  return abertura(p, nomeCliente, agora, idioma);
 }
 
 /**

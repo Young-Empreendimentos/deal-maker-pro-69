@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 14:57:00 (BRT)
+ * Gerado em: 08/12/2026, 15:41:40 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -121,7 +121,79 @@
     return Math.min(25, Math.max(4, Math.round(texto.length * porCaractere)));
   }
 
+  // src/lib/botPlantao/espanhol.ts
+  var JEITO_DE_DIZER_ES = {
+    no_almoco: {
+      normal: "apenas vuelva del almuerzo",
+      cedo: "apenas vuelva del almuerzo"
+    },
+    hoje_cedo: { normal: "hoy por la ma\xF1ana", cedo: "hoy por la ma\xF1ana" },
+    amanha_cedo: { normal: "ma\xF1ana", cedo: "ma\xF1ana temprano" },
+    na_segunda: { normal: "el lunes", cedo: "el lunes por la ma\xF1ana" }
+  };
+  var FRASES_ES = {
+    modalidade_pergunta: "\xBFYa conoces nuestra modalidad de financiaci\xF3n directa con la empresa?",
+    modalidade_boleto: "Una financiaci\xF3n que se paga mediante boleto bancario",
+    modalidade_sem_burocracia: (
+      // Sem travessão, igual a gêmea em português: travessão aparece em 0,3% das
+      // 20.633 mensagens reais das consultoras, e é justamente o rastro de IA que
+      // `estilo.ts` barra. A tradução tinha trazido um — a sonda pegou.
+      "Sobre nuestra financiaci\xF3n, por ser directa con la empresa, no hay burocracia: no necesitas pasar por an\xE1lisis de cr\xE9dito ni comprobaci\xF3n de ingresos."
+    ),
+    sem_valor_so_no_escritorio: "La simulaci\xF3n exacta solo la puedo hacer en el sistema de la oficina. {QUANDO_CEDO} te mando algunas propuestas, \xBFa qu\xE9 hora te queda bien?",
+    duvida_tecnica_amanha: "\xA1Buena pregunta! Te lo explico con calma {QUANDO}. \xBFYa conoces el emprendimiento, sabes d\xF3nde estamos?",
+    limite_de_mensagens: "Te respondo todo bien {QUANDO}, \xBFte parece?",
+    visita_fora_do_horario: "Puedo ver un horario especial para ti. D\xE9jame confirmar con el equipo y te respondo {QUANDO_CEDO} para cerrarlo, \xBFte parece?",
+    visita_domingo: "Los domingos no hay atenci\xF3n. Puedo recibirte el s\xE1bado o el lunes, \xBFcu\xE1l te queda mejor?",
+    dias_de_visita: "Atendemos de lunes a s\xE1bado, de 8h a 18h. \xBFQu\xE9 d\xEDa te queda mejor?",
+    almoco_volto_logo: "Estoy en el almuerzo ahora, apenas vuelva a la oficina conversamos con calma \u{1F60A}",
+    bom_dia_retomada: "En un rato llego a la oficina. \xBFQuieres que te haga una simulaci\xF3n de la financiaci\xF3n, o prefieres una propuesta al contado?"
+  };
+  function saudacaoES(hora) {
+    if (hora >= 18 || hora < 5) return "Buenas noches";
+    if (hora < 13) return "Buen d\xEDa";
+    return "Buenas tardes";
+  }
+  function tipoES(tipo) {
+    if (/loteamento/i.test(tipo)) return "loteo";
+    if (/bairro/i.test(tipo)) return "barrio";
+    return tipo;
+  }
+  function primeiraMensagemES(hora, nomeCliente) {
+    const s = saudacaoES(hora);
+    const cumprimento = nomeCliente ? `${s} ${nomeCliente}, \xBFc\xF3mo est\xE1s?` : `${s}, \xBFc\xF3mo est\xE1s?`;
+    return `${cumprimento}
+\xBFLlegaste a nosotros a trav\xE9s de un anuncio? \u{1F603}`;
+  }
+  function segundaMensagemES(p) {
+    const t = tipoES(p.tipo);
+    return `Soy ${p.nome}, recib\xED tu registro de inter\xE9s en los terrenos del ${t} ${p.empreendimento}, para darle seguimiento a tu atenci\xF3n. \xBFYa visitaste el ${t} o conoces la ubicaci\xF3n?\u{1F60A}`;
+  }
+  function segundaMensagemComAnuncioES(p) {
+    const t = tipoES(p.tipo);
+    return `Soy ${p.nome}, del ${t} ${p.empreendimento}, \xA1qu\xE9 bueno que llegaste por nuestro anuncio! \xBFYa visitaste el ${t} o conoces la ubicaci\xF3n?\u{1F60A}`;
+  }
+  var ONDE_FICA_ES = {
+    "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?": "Queda cerca del barrio Passo das Pedras, en la Avenida Astrogildo Amaral. La oficina est\xE1 dentro del propio loteo, \xBFconoces la zona?",
+    "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?": "Estamos sobre la BR-158, entre la Valtra y la Redemaq. \xBFConoces esa zona?"
+  };
+  var DIAS_ES = [
+    "lunes",
+    "martes",
+    "mi\xE9rcoles",
+    "jueves",
+    "viernes",
+    "s\xE1bado",
+    "domingo"
+  ];
+  function mensagemDeConfirmacaoES(p) {
+    const nome = p.nomeCliente ? ` ${p.nomeCliente}` : "";
+    const onde = /bairro/i.test(p.tipo) ? "en el barrio" : "en el loteo";
+    return `\xA1Perfecto${nome}! Queda agendado para el ${p.dia} a las ${p.hhmm}, te espero ${onde} \u{1F60A}`;
+  }
+
   // src/lib/botPlantao/frases.ts
+  var IDIOMAS = ["pt", "es"];
   var JEITO_DE_DIZER = {
     // 12h-13h30: ela está almoçando e volta daqui a pouco, hoje mesmo.
     no_almoco: {
@@ -199,22 +271,26 @@
       s = s.slice(0, i) + (abreFrase ? MAIUSCULA(texto) : texto) + s.slice(i + marcador.length);
     }
   }
-  function renderizar(modelo, situacao) {
-    const jeito = JEITO_DE_DIZER[situacao];
+  function renderizar(modelo, situacao, idioma = "pt") {
+    const jeito = (idioma === "es" ? JEITO_DE_DIZER_ES : JEITO_DE_DIZER)[situacao];
     return trocarMarcador(
       trocarMarcador(modelo, "{QUANDO_CEDO}", jeito.cedo),
       "{QUANDO}",
       jeito.normal
     );
   }
-  function frase(chave, quando = /* @__PURE__ */ new Date()) {
-    return renderizar(FRASES[chave], situacaoDoRelogio(quando));
+  function frase(chave, quando = /* @__PURE__ */ new Date(), idioma = "pt") {
+    const tabela = idioma === "es" ? FRASES_ES : FRASES;
+    return renderizar(tabela[chave], situacaoDoRelogio(quando), idioma);
   }
   function ehFraseAprovada(texto) {
     const t = texto.trim();
-    return Object.values(FRASES).some(
-      (f) => SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s).trim() === t)
-    );
+    return IDIOMAS.some((idioma) => {
+      const tabela = idioma === "es" ? FRASES_ES : FRASES;
+      return Object.values(tabela).some(
+        (f) => SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s, idioma).trim() === t)
+      );
+    });
   }
 
   // src/lib/botPlantao/estilo.ts
@@ -239,12 +315,42 @@
     /\bvalor(es)?\b/i,
     /\bpreç/i,
     /\bcusta\b/i,
-    /\bquanto\s+(fica|sai|custa)\b/i
+    /\bquanto\s+(fica|sai|custa)\b/i,
+    /* --- As mesmas proibições, em espanhol ---------------------------- *
+     *
+     * ⚠️ Estas linhas são a razão de o bot poder falar espanhol. Sem elas a
+     * trava ficava CEGA justamente para o uruguaio: em 08/12/2026, doze frases
+     * proibidas escritas em espanhol passaram TODAS por `validar()` — "El
+     * precio del terreno es muy bueno", "Tenemos un descuento especial para
+     * ti", "Te puedo hacer una simulación ahora mismo". Nenhuma batia em nada,
+     * porque a lista acima é de palavras portuguesas: "precio"≠"preço",
+     * "descuento"≠"desconto", e "simulación" não casa com `simula(r|ç|cao|ção)`.
+     *
+     * Ficam SEMPRE ligadas, nos dois idiomas. Mensagem em português não contém
+     * "descuento", então não custa nada — e assim ninguém precisa lembrar de
+     * passar o idioma até aqui para a rede existir. */
+    /\bprecio(s)?\b/i,
+    /\bcuesta\b/i,
+    /\bcuota(s)?\b/i,
+    /\bcu[áa]nto\b/i,
+    /\bdescuento(s)?\b/i,
+    /\bintereses\b/i,
+    /\bse[ñn]a\b/i,
+    // "seña" = sinal
+    /\banticipo\b/i,
+    /\bentrega\s+inicial\b/i,
+    /\bsimulaci[óo]n\b/i,
+    /\bpresupuesto\b/i,
+    /\bmensualidad(es)?\b/i,
+    /\bplan\s+de\s+pago\b/i,
+    /\bpagar[ée]s\b/i
   ];
   var MODALIDADE = /\b(financiament\w*|financiad\w*|boleto|an[áa]lise\s+de\s+cr[ée]dito|comprova[çc][ãa]o\s+de\s+renda|incorporadora)\b/i;
   var TEM_ALGARISMO = /\d/;
   var ASSUNTO_PROIBIDO = [
-    /\breserv(a|ar|ado|amos)\b/i,
+    // "reservo" entrou junto: vale nas duas línguas, e era o furo de
+    // "Te reservo el terreno hasta mañana", que passava limpo.
+    /\breserv(a|ar|ado|amos|o|aremos)\b/i,
     /\bdisponibilidade\s+de\s+lote/i,
     /\blote\s*\d/i,
     // "lote 14"
@@ -256,7 +362,19 @@
     /\bprazo\s+(da|de)\s+obra/i,
     /\bentrega\s+da\s+obra/i,
     /\bmatr[íi]cula/i,
-    /\bfinanciar\b/i
+    /\bfinanciar\b/i,
+    /* --- Em espanhol. "escritura", "contrato", "jurídic", "matrícula" e
+     * "financiar" são a mesma palavra e já estão cobertos acima. --------- */
+    /\bdisponibilidad\s+de\s+(lote|terreno)/i,
+    /\bmanzana\s*\d/i,
+    // quadra
+    /\bnotar[ií]a\b/i,
+    // cartório
+    /\bplazo\s+de\s+(la\s+)?obra/i,
+    /\bentrega\s+de\s+(la\s+)?obra/i,
+    /\bpartida\s+de\s+nacimiento\b/i,
+    // documentação de estrangeiro: é do consultor
+    /\bacta\s+de\s+nacimiento\b/i
   ];
   var FRASE_DE_IA = [
     /\bentendo\s+(perfeitamente|completamente)\b/i,
@@ -282,7 +400,26 @@
     /\bem\s+resumo\b/i,
     /\bpor\s+fim,/i,
     /\bvamos\s+l[áa]!/i,
-    /\bconte\s+comigo\b/i
+    /\bconte\s+comigo\b/i,
+    /* --- O mesmo rastro de IA, em espanhol ---------------------------- *
+     * O Diego escreve espanhol de fronteira, curto e informal. Nada disto
+     * aparece nas mensagens reais dele — é tudo tradução de atendimento. */
+    /\bno\s+dude(s)?\s+en\b/i,
+    /\bestoy\s+(aqu[íi]\s+)?para\s+ayudar(te|le)\b/i,
+    /\b(en\s+qu[ée]|c[óo]mo)\s+puedo\s+ayudar(te|le)\b/i,
+    /\b(comprendo|entiendo)\s+(perfectamente|completamente)\b/i,
+    /\bcabe\s+(destacar|mencionar|se[ñn]alar)\b/i,
+    /\bes\s+importante\s+(destacar|mencionar|resaltar)\b/i,
+    /\bquedo\s+a\s+(su|tu)\s+disposici[óo]n\b/i,
+    /\batentamente\b/i,
+    /\bestimad[oa]\b/i,
+    /\ben\s+resumen\b/i,
+    /\bpor\s+[úu]ltimo,/i,
+    /\bexcelente\s+pregunta\b/i,
+    /\bespero\s+haber\s+ayudado\b/i,
+    /\bcuenta\s+conmigo\b/i,
+    /\bprimeramente\b/i,
+    /\bsi[ée]ntete\s+libre\s+de\b/i
   ];
   var PLACEHOLDER = /\[[^\]]{2,30}\]|\{\{?[^}]{2,30}\}?\}|<[a-z_]{3,20}>/i;
   var LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|br|net|org)\b/i;
@@ -301,13 +438,20 @@
   }
   var PALAVRA_FORA_DE_HORA = {
     // Ela volta do almoço hoje à tarde: nem "amanhã", nem "de manhã".
-    no_almoco: ["amanh\xE3", "amanha", "hoje de manh\xE3", "hoje de manha"],
-    // O escritório abre HOJE, daqui a pouco.
-    hoje_cedo: ["amanh\xE3", "amanha"],
+    // Em espanhol as duas são "mañana", então barrar a palavra inteira acerta.
+    no_almoco: ["amanh\xE3", "amanha", "hoje de manh\xE3", "hoje de manha", /ma[ñn]ana/i],
+    // O escritório abre HOJE, daqui a pouco. "Por la mañana" pode; "mañana" não.
+    hoje_cedo: ["amanh\xE3", "amanha", /(?<!la\s)ma[ñn]ana/i],
     // Noite (ou domingo): a manhã de hoje já passou.
-    amanha_cedo: ["hoje de manh\xE3", "hoje de manha", "hoje cedo"],
+    amanha_cedo: [
+      "hoje de manh\xE3",
+      "hoje de manha",
+      "hoje cedo",
+      /hoy\s+(por\s+la\s+)?(ma[ñn]ana|temprano)/i,
+      /esta\s+ma[ñn]ana/i
+    ],
     // Sábado à noite: amanhã é domingo, e domingo não abre.
-    na_segunda: ["amanh\xE3", "amanha"]
+    na_segunda: ["amanh\xE3", "amanha", /(?<!la\s)ma[ñn]ana/i]
   };
   function validarUma(texto, indice, situacao) {
     const r = [];
@@ -333,8 +477,10 @@
     }
     const baixo = texto.toLowerCase();
     for (const palavra of PALAVRA_FORA_DE_HORA[situacao]) {
-      if (baixo.includes(palavra)) {
-        push("dia_errado", `disse "${palavra}" e agora \xE9 ${situacao}`);
+      const bateu = typeof palavra === "string" ? baixo.includes(palavra) : palavra.test(baixo);
+      if (bateu) {
+        const como = typeof palavra === "string" ? palavra : palavra.source;
+        push("dia_errado", `disse "${como}" e agora \xE9 ${situacao}`);
       }
     }
     const emojis = contarEmojis(texto);
@@ -471,8 +617,17 @@
     /\bentao\b/i
   ];
   var algum = (texto, lista) => lista.some((re) => re.test(texto));
+  var MARCA_DE_FORMULARIO = /(^|\n)\s*(full name|phone number|email)\s*:|\?\s*:/i;
+  function soOQueAPessoaEscreveu(texto) {
+    if (!MARCA_DE_FORMULARIO.test(texto)) return texto;
+    const emBranco = texto.indexOf("\n\n");
+    const corte = emBranco > 0 ? emBranco : texto.indexOf("\n");
+    if (corte <= 0) return texto;
+    const cabeca = texto.slice(0, corte).trim();
+    return cabeca.length >= 3 ? cabeca : texto;
+  }
   function pareceEspanhol(texto) {
-    const original = (texto ?? "").trim();
+    const original = soOQueAPessoaEscreveu((texto ?? "").trim()).trim();
     if (original.length < 3) return false;
     if (PORTUGUES_NO_ORIGINAL.test(original)) return false;
     const limpo = semAcento(original);
@@ -483,7 +638,6 @@
     if (pareceEspanhol(mensagemAtual)) return true;
     return historico.some((m) => m.de === "cliente" && pareceEspanhol(m.texto));
   }
-  var MOTIVO_ESPANHOL = "mensagem em espanhol: quem responde \xE9 o consultor";
 
   // src/lib/botPlantao/abertura.ts
   var PERSONAS = {
@@ -511,23 +665,34 @@
     const chave = PERSONA_POR_INBOX[inboxId];
     return chave ? PERSONAS[chave] : void 0;
   }
-  function saudacao(quando = /* @__PURE__ */ new Date()) {
+  function saudacao(quando = /* @__PURE__ */ new Date(), idioma = "pt") {
     const { hora } = emBRT(quando);
+    if (idioma === "es") return saudacaoES(hora);
     if (hora >= 18 || hora < 5) return "Boa noite";
     if (hora < 13) return "Bom dia";
     return "Boa tarde";
   }
-  function primeiraMensagem(nomeCliente, quando = /* @__PURE__ */ new Date()) {
+  function primeiraMensagem(nomeCliente, quando = /* @__PURE__ */ new Date(), idioma = "pt") {
+    if (idioma === "es") return primeiraMensagemES(emBRT(quando).hora, nomeCliente);
     const s = saudacao(quando);
     const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
     return `${cumprimento}
 Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
   }
-  function segundaMensagem(p) {
+  function segundaMensagem(p, idioma = "pt") {
+    if (idioma === "es") return segundaMensagemES(p);
     return `Eu sou ${p.artigo} ${p.nome}, recebi o seu cadastro de interesse nos terrenos do ${p.tipo} ${p.empreendimento}, para darmos andamento em seu atendimento. Gostaria de saber se j\xE1 visitou o ${p.tipo} ou se conhece a localiza\xE7\xE3o?\u{1F60A}`;
   }
-  function abertura(p, nomeCliente, quando = /* @__PURE__ */ new Date()) {
-    return [primeiraMensagem(nomeCliente, quando), segundaMensagem(p)];
+  function abertura(p, nomeCliente, quando = /* @__PURE__ */ new Date(), idioma = "pt") {
+    return [
+      primeiraMensagem(nomeCliente, quando, idioma),
+      segundaMensagem(p, idioma)
+    ];
+  }
+  function ondeFicaNoIdioma(p, idioma = "pt") {
+    if (!p.ondeFica) return void 0;
+    if (idioma !== "es") return p.ondeFica;
+    return ONDE_FICA_ES[p.ondeFica];
   }
   var SINAIS_DE_ANUNCIO = [
     /\ban[úu]ncio\b/i,
@@ -541,18 +706,21 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     if (referralDoMeta) return true;
     return SINAIS_DE_ANUNCIO.some((re) => re.test(primeiraMensagemDoLead));
   }
-  function segundaMensagemComAnuncio(p) {
+  function segundaMensagemComAnuncio(p, idioma = "pt") {
+    if (idioma === "es") return segundaMensagemComAnuncioES(p);
     return `Eu sou ${p.artigo} ${p.nome}, do ${p.tipo} ${p.empreendimento}, que bom que voc\xEA chegou pelo nosso an\xFAncio! Gostaria de saber se j\xE1 visitou o ${p.tipo} ou se conhece a localiza\xE7\xE3o?\u{1F60A}`;
   }
   function aberturaAdaptativa(p, opcoes = {}) {
     const { nomeCliente, primeiraMensagemDoLead, referralDoMeta, quando } = opcoes;
     const agora = quando ?? /* @__PURE__ */ new Date();
+    const idioma = opcoes.idioma ?? "pt";
     if (primeiraMensagemDoLead && veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta)) {
-      const s = saudacao(agora);
-      const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
-      return [cumprimento, segundaMensagemComAnuncio(p)];
+      const s = saudacao(agora, idioma);
+      const comoVai = idioma === "es" ? "\xBFc\xF3mo est\xE1s?" : "tudo bem?";
+      const cumprimento = nomeCliente ? `${s} ${nomeCliente}, ${comoVai}` : `${s}, ${comoVai}`;
+      return [cumprimento, segundaMensagemComAnuncio(p, idioma)];
     }
-    return abertura(p, nomeCliente, agora);
+    return abertura(p, nomeCliente, agora, idioma);
   }
   function podeIniciarConversa(quando = /* @__PURE__ */ new Date()) {
     const { hora } = emBRT(quando);
@@ -577,11 +745,19 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     const p = ctx.persona;
     const artigo = p.artigo === "a" ? "a consultora" : "o consultor";
     const agora = ctx.agora ?? /* @__PURE__ */ new Date();
+    const idioma = ctx.idioma ?? "pt";
     const m = emBRT(agora);
-    const jeito = JEITO_DE_DIZER[situacaoDoRelogio(agora)];
+    const jeito = (idioma === "es" ? JEITO_DE_DIZER_ES : JEITO_DE_DIZER)[situacaoDoRelogio(agora)];
     const dia = DIAS_DA_SEMANA[m.diaSemana - 1];
     const hhmm = `${String(m.hora).padStart(2, "0")}h${String(m.minuto).padStart(2, "0")}`;
-    return `Voc\xEA escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
+    const ORDEM_ES = `\u26A0\uFE0F ATEN\xC7\xC3O \u2014 L\xCDNGUA: o cliente escreve em ESPANHOL.
+ESCREVA TODAS AS MENSAGENS EM ESPANHOL, nunca em portugu\xEAs.
+Espanhol de fronteira (Uruguai/Argentina): informal, "t\xFA" (te, tu), NUNCA
+"usted". Diga "loteo" e "barrio", nunca "loteamiento". As frases exatas que
+este prompt manda copiar j\xE1 est\xE3o em espanhol: copie-as como est\xE3o.
+
+`;
+    return `${idioma === "es" ? ORDEM_ES : ""}Voc\xEA escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
 
 \xC9 fora do hor\xE1rio de expediente. Seu \xFAnico objetivo \xE9 manter o interesse do cliente e marcar uma visita. Voc\xEA N\xC3O vende, N\xC3O negocia e N\xC3O simula nada.
 
@@ -613,34 +789,34 @@ O QUE VOC\xCA NUNCA PODE FAZER:
 - Inventar qualquer informa\xE7\xE3o sobre o empreendimento. Se n\xE3o souber, n\xE3o fale.
 
 SE PERGUNTAREM DE VALOR, PARCELA OU SIMULA\xC7\xC3O, responda exatamente:
-"${frase("sem_valor_so_no_escritorio", agora)}"
+"${frase("sem_valor_so_no_escritorio", agora, idioma)}"
 
 SE PERGUNTAREM ALGO T\xC9CNICO que voc\xEA n\xE3o sabe, responda exatamente:
-"${frase("duvida_tecnica_amanha", agora)}"
+"${frase("duvida_tecnica_amanha", agora, idioma)}"
 
 DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
 de lead novo, depois de valor):
 
 SE PERGUNTAREM ONDE FICA, responda exatamente:
-${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
+${ondeFicaNoIdioma(ctx.persona, idioma) ? `"${ondeFicaNoIdioma(ctx.persona, idioma)}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
-"${frase("dias_de_visita", agora)}"
+"${frase("dias_de_visita", agora, idioma)}"
 
 
 SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
 Use estas frases exatas, sem mudar nenhuma palavra:
-- "${frase("modalidade_pergunta", agora)}"
-- "${frase("modalidade_boleto", agora)}"
-- "${frase("modalidade_sem_burocracia", agora)}"
+- "${frase("modalidade_pergunta", agora, idioma)}"
+- "${frase("modalidade_boleto", agora, idioma)}"
+- "${frase("modalidade_sem_burocracia", agora, idioma)}"
 
 AGENDAMENTO:
 - Visita \xE9 de segunda a s\xE1bado, das 8h \xE0s 18h. Domingo n\xE3o h\xE1 atendimento.
 - Se o cliente aceitar um hor\xE1rio dentro disso, confirme com alegria e seja breve.
 - Se pedir hor\xE1rio fora disso, n\xE3o recuse. Responda exatamente:
-  "${frase("visita_fora_do_horario", agora)}"
+  "${frase("visita_fora_do_horario", agora, idioma)}"
 - Se pedir domingo, responda exatamente:
-  "${frase("visita_domingo", agora)}"
+  "${frase("visita_domingo", agora, idioma)}"
 
 RESPONDA S\xD3 COM JSON, neste formato, sem mais nada:
 {"mensagens":["primeira","segunda opcional"],"visita":null}
@@ -713,6 +889,7 @@ Escreva a pr\xF3xima mensagem.`;
       return { situacao: "invalida", motivo: `data n\xE3o entendida: ${visita.dataISO}` };
     }
     const agoraMs = dados.agoraMs ?? Date.now();
+    const idioma = dados.idioma ?? "pt";
     if (quando.getTime() < agoraMs - 60 * 60 * 1e3) {
       return { situacao: "invalida", motivo: "data no passado" };
     }
@@ -720,12 +897,12 @@ Escreva a pr\xF3xima mensagem.`;
     const quem = dados.nomeCliente ?? "o cliente";
     const extenso = porExtenso(visita.dataISO);
     if (avaliacao.tipo === "oferece_outro_dia") {
-      return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs)) };
+      return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs), idioma) };
     }
     if (avaliacao.tipo === "encaminha") {
       return {
         situacao: "encaminhada",
-        mensagem: frase("visita_fora_do_horario", new Date(agoraMs)),
+        mensagem: frase("visita_fora_do_horario", new Date(agoraMs), idioma),
         email: montarEmail({
           ...dados,
           titulo: "Pedido de hor\xE1rio especial",
@@ -738,7 +915,7 @@ Escreva a pr\xF3xima mensagem.`;
     return {
       situacao: "confirmada",
       quandoISO: visita.dataISO,
-      mensagem: mensagemDeConfirmacao(dados.persona, dados.nomeCliente, quando),
+      mensagem: mensagemDeConfirmacao(dados.persona, dados.nomeCliente, quando, idioma),
       email: montarEmail({
         ...dados,
         titulo: "Visita agendada pelo plant\xE3o",
@@ -748,9 +925,18 @@ Escreva a pr\xF3xima mensagem.`;
       })
     };
   }
-  function mensagemDeConfirmacao(p, nomeCliente, quando) {
+  function mensagemDeConfirmacao(p, nomeCliente, quando, idioma = "pt") {
     const { hora, minuto, diaSemana } = emBRT(quando);
     const hhmm = minuto === 0 ? `${hora}h` : `${hora}h${String(minuto).padStart(2, "0")}`;
+    if (idioma === "es") {
+      return mensagemDeConfirmacaoES({
+        tipo: p.tipo,
+        nomeCliente,
+        dia: DIAS_ES[diaSemana - 1],
+        // Em espanhol a hora se diz "10:00", não "10h".
+        hhmm: minuto === 0 ? `${hora}:00` : `${hora}:${String(minuto).padStart(2, "0")}`
+      });
+    }
     const dia = DIAS[diaSemana - 1].replace("-feira", "");
     const nome = nomeCliente ? ` ${nomeCliente}` : "";
     const onde = p.tipo === "bairro" ? "no bairro" : "no loteamento";
@@ -814,12 +1000,20 @@ Escreva a pr\xF3xima mensagem.`;
   var FINANCIAMENTO = /\b(financia\S*|boleto|comprova\S*\s+de\s+renda|an[áa]lise\s+de\s+cr[ée]dito|score|serasa|spc|nome\s+(est[áa]\s+|t[áa]\s+)?(sujo|limpo)|restri[çc]\S*\s+no\s+nome|banco|caixa\s+econ[õô]mica)\b/i;
   var LOCALIZACAO = /\b(onde|localiza\w*|endere[çc]\w*|qual\s+(o\s+)?bairro|que\s+bairro|como\s+chego|como\s+fa[çc]o\s+para\s+chegar|fica\s+(onde|perto|pr[óo]ximo)|regi[ãa]o|em\s+qual\s+cidade|que\s+cidade)\b/i;
   var DIAS_DE_VISITA = /\b(que\s+dias?|quais?\s+dias?|qual\s+(o\s+)?hor[áa]rio|que\s+hor[áa]rio|atendem?\s+(s[áa]bado|domingo|fim\s+de\s+semana)|abre\w*\s+(s[áa]bado|domingo)|funciona\s+(s[áa]bado|domingo|aos)|posso\s+(ir|visitar)\s+(que|qual|quando)|quando\s+posso\s+(ir|visitar|conhecer))\b/i;
+  var DINHEIRO_ES = /\b(cu[áa]nto|precio|cuesta|cuota|cuotas|se[ñn]a|anticipo|presupuesto|simulaci[óo]n|descuento|mensualidad|mensualidades|entrega\s+inicial|al\s+contado)\b/i;
+  var FINANCIAMENTO_ES = /\b(financiaci[óo]n|financiado|comprobaci[óo]n\s+de\s+ingresos|an[áa]lisis\s+de\s+cr[ée]dito|ingresos)\b/i;
+  var LOCALIZACAO_ES = /\b(d[óo]nde|ubicaci[óo]n|direcci[óo]n|qu[ée]\s+barrio|c[óo]mo\s+llego|c[óo]mo\s+hago\s+para\s+llegar|queda\s+(cerca|donde)|en\s+qu[ée]\s+ciudad|qu[ée]\s+ciudad|zona)\b/i;
+  var DIAS_DE_VISITA_ES = /\b(qu[ée]\s+d[ií]as?|cu[áa]les?\s+d[ií]as?|qu[ée]\s+horario|a\s+qu[ée]\s+hora|atienden?\s+(el\s+)?(s[áa]bado|domingo|fin\s+de\s+semana)|abren?\s+(el\s+)?(s[áa]bado|domingo)|cu[áa]ndo\s+puedo\s+(ir|visitar|conocer))\b/i;
   function classificarPergunta(texto) {
     if (!texto || texto.trim().length < 2) return "outra";
-    if (DINHEIRO2.test(texto)) return "dinheiro";
-    if (FINANCIAMENTO.test(texto)) return "financiamento";
-    if (DIAS_DE_VISITA.test(texto)) return "dias_de_visita";
-    if (LOCALIZACAO.test(texto)) return "localizacao";
+    if (DINHEIRO2.test(texto) || DINHEIRO_ES.test(texto)) return "dinheiro";
+    if (FINANCIAMENTO.test(texto) || FINANCIAMENTO_ES.test(texto)) {
+      return "financiamento";
+    }
+    if (DIAS_DE_VISITA.test(texto) || DIAS_DE_VISITA_ES.test(texto)) {
+      return "dias_de_visita";
+    }
+    if (LOCALIZACAO.test(texto) || LOCALIZACAO_ES.test(texto)) return "localizacao";
     return "outra";
   }
 
@@ -852,11 +1046,17 @@ Escreva a pr\xF3xima mensagem.`;
     }
     return { deve: true, motivo: "falou no plant\xE3o, n\xE3o respondeu, e o dia come\xE7ou" };
   }
-  function mensagensDeBomDia(nomeCliente) {
+  function mensagensDeBomDia(nomeCliente, idioma = "pt", quando = /* @__PURE__ */ new Date()) {
     const nome = primeiroNome(nomeCliente);
+    if (idioma === "es") {
+      return [
+        nome ? `\xA1Buen d\xEDa, ${nome}! \u{1F603}` : "\xA1Buen d\xEDa! \u{1F603}",
+        frase("bom_dia_retomada", quando, "es")
+      ];
+    }
     return [
       nome ? `Bom dia, ${nome}! \u{1F603}` : "Bom dia! \u{1F603}",
-      frase("bom_dia_retomada")
+      frase("bom_dia_retomada", quando)
     ];
   }
   function primeiroNome(nome) {
@@ -870,6 +1070,9 @@ Escreva a pr\xF3xima mensagem.`;
   var LIMITE_MENSAGENS_POR_CONVERSA = 6;
   function ensaiando(e) {
     return e.ensaio === true && e.modoSombra === true;
+  }
+  function idiomaDa(e) {
+    return conversaEmEspanhol(e.mensagemDoLead, e.historico) ? "es" : "pt";
   }
   function foraDoPiloto(consultora) {
     return `${consultora} ainda n\xE3o est\xE1 no ar (no ar: ${NO_AR.join(", ")})`;
@@ -890,14 +1093,12 @@ Escreva a pr\xF3xima mensagem.`;
     if (!estaNoAr(e.consultora) && !ensaio) {
       return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
     }
-    if (conversaEmEspanhol(e.mensagemDoLead, e.historico)) {
-      return { etapa: "calar", motivo: MOTIVO_ESPANHOL };
-    }
+    const idioma = idiomaDa(e);
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
     if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
       return {
         etapa: "responder",
-        decisao: montar(e, [frase("limite_de_mensagens", agora)], "frase_fixa")
+        decisao: montar(e, [frase("limite_de_mensagens", agora, idioma)], "frase_fixa")
       };
     }
     if (jaEnviadas === 0) {
@@ -909,7 +1110,8 @@ Escreva a pr\xF3xima mensagem.`;
         nomeCliente: e.nomeCliente,
         primeiraMensagemDoLead: e.mensagemDoLead,
         referralDoMeta: e.referralDoMeta,
-        quando: agora
+        quando: agora,
+        idioma
       });
       return { etapa: "responder", decisao: montar(e, mensagens, "abertura") };
     }
@@ -924,7 +1126,8 @@ Escreva a pr\xF3xima mensagem.`;
       jaEnviadas,
       // Sem isto a IA escreve "amanhã" às 7h da manhã e num sábado à
       // noite. Ela não tem relógio: quem dá a hora é o motor.
-      agora
+      agora,
+      idioma
     };
     return {
       etapa: "perguntar_ia",
@@ -942,26 +1145,28 @@ Escreva a pr\xF3xima mensagem.`;
   function respostaDireta(e, persona) {
     const pergunta = classificarPergunta(ultimaDoCliente(e));
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
-    if (pergunta === "localizacao" && persona.ondeFica) {
-      const d = montar(e, [persona.ondeFica], "frase_fixa");
+    const idioma = idiomaDa(e);
+    const onde = ondeFicaNoIdioma(persona, idioma);
+    if (pergunta === "localizacao" && onde) {
+      const d = montar(e, [onde], "frase_fixa");
       d.motivo = "perguntou onde fica";
       d.log = `${d.log} | respondeu onde fica, sem IA`;
       return d;
     }
     if (pergunta === "dias_de_visita") {
-      const d = montar(e, [frase("dias_de_visita", agora)], "frase_fixa");
+      const d = montar(e, [frase("dias_de_visita", agora, idioma)], "frase_fixa");
       d.motivo = "perguntou que dias atendemos";
       d.log = `${d.log} | respondeu os dias, sem IA`;
       return d;
     }
     if (pergunta === "financiamento") {
-      const d = montar(e, [frase("modalidade_sem_burocracia", agora)], "frase_fixa");
+      const d = montar(e, [frase("modalidade_sem_burocracia", agora, idioma)], "frase_fixa");
       d.motivo = "perguntou do financiamento";
       d.log = `${d.log} | explicou a modalidade, sem IA`;
       return d;
     }
     if (pergunta === "dinheiro") {
-      const d = montar(e, [frase("sem_valor_so_no_escritorio", agora)], "frase_fixa");
+      const d = montar(e, [frase("sem_valor_so_no_escritorio", agora, idioma)], "frase_fixa");
       d.motivo = "perguntou de valor";
       d.log = `${d.log} | desconversou do valor, sem IA`;
       return d;
@@ -969,7 +1174,7 @@ Escreva a pr\xF3xima mensagem.`;
     if (ehAlmoco(agora)) {
       const d = montar(
         e,
-        [frase("almoco_volto_logo", agora), frase("modalidade_pergunta", agora)],
+        [frase("almoco_volto_logo", agora, idioma), frase("modalidade_pergunta", agora, idioma)],
         "frase_fixa"
       );
       d.motivo = "almo\xE7o: volta \xE0s 13h30";
@@ -987,6 +1192,7 @@ Escreva a pr\xF3xima mensagem.`;
       return calar(e, foraDoPiloto(e.consultora));
     }
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
+    const idioma = idiomaDa(e);
     const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
     if (visita) {
       const r2 = agendar(visita, {
@@ -994,7 +1200,8 @@ Escreva a pr\xF3xima mensagem.`;
         nomeCliente: e.nomeCliente,
         telefone: e.telefone,
         linkConversa: e.linkConversa,
-        agoraMs: e.agoraISO ? new Date(e.agoraISO).getTime() : void 0
+        agoraMs: e.agoraISO ? new Date(e.agoraISO).getTime() : void 0,
+        idioma
       });
       if (r2.situacao === "confirmada") {
         const d = montar(e, [r2.mensagem], "confirmacao_visita");
@@ -1028,22 +1235,24 @@ Escreva a pr\xF3xima mensagem.`;
     const pergunta = classificarPergunta(ultimaDoCliente(e));
     const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
+    const idioma = idiomaDa(e);
+    const onde = persona ? ondeFicaNoIdioma(persona, idioma) : void 0;
     let texto;
     let porque;
-    if (pergunta === "localizacao" && persona?.ondeFica) {
-      texto = persona.ondeFica;
+    if (pergunta === "localizacao" && onde) {
+      texto = onde;
       porque = "perguntou onde fica";
     } else if (pergunta === "dias_de_visita") {
-      texto = frase("dias_de_visita", agora);
+      texto = frase("dias_de_visita", agora, idioma);
       porque = "perguntou que dias atendemos";
     } else if (pergunta === "financiamento") {
-      texto = frase("modalidade_sem_burocracia", agora);
+      texto = frase("modalidade_sem_burocracia", agora, idioma);
       porque = "perguntou do financiamento";
     } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
-      texto = frase("sem_valor_so_no_escritorio", agora);
+      texto = frase("sem_valor_so_no_escritorio", agora, idioma);
       porque = "assunto de valor";
     } else {
-      texto = frase("duvida_tecnica_amanha", agora);
+      texto = frase("duvida_tecnica_amanha", agora, idioma);
       porque = "assunto do consultor";
     }
     const d = montar(e, [texto], "frase_fixa");
@@ -1087,7 +1296,8 @@ Escreva a pr\xF3xima mensagem.`;
     if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
     const av = devoMandarBomDia(e, agora);
     if (!av.deve) return calar(e, av.motivo);
-    const d = montar(e, mensagensDeBomDia(e.nomeCliente), "bom_dia");
+    const idioma = pareceEspanhol(e.ultimaDoCliente) ? "es" : "pt";
+    const d = montar(e, mensagensDeBomDia(e.nomeCliente, idioma, agora), "bom_dia");
     d.motivo = av.motivo;
     return d;
   }
@@ -1116,7 +1326,7 @@ Escreva a pr\xF3xima mensagem.`;
     classificarPergunta,
     pareceEspanhol,
     conversaEmEspanhol,
-    MOTIVO_ESPANHOL,
+    idiomaDa,
     decidirBomDia,
     devoMandarBomDia,
     naJanelaDoBomDia,

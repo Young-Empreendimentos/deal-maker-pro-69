@@ -28,7 +28,6 @@ import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
 import {
   pareceEspanhol,
   conversaEmEspanhol,
-  MOTIVO_ESPANHOL,
 } from "./idioma";
 import {
   botPodeFalar,
@@ -39,7 +38,6 @@ import {
   atrasoDeChamadaSeg,
   atrasoEntreMensagensSeg,
   emBRT,
-  ehAlmoco,
 } from "./janela";
 import {
   PERSONAS,
@@ -50,9 +48,16 @@ import {
   aberturaAdaptativa,
   veioDeAnuncio,
   podeIniciarConversa,
+  ondeFicaNoIdioma,
   type Persona,
 } from "./abertura";
-import { FRASES, frase, ehFraseAprovada, type ChaveFrase } from "./frases";
+import {
+  FRASES,
+  frase,
+  ehFraseAprovada,
+  type ChaveFrase,
+  type Idioma,
+} from "./frases";
 import {
   promptDeSistema,
   promptDeConversa,
@@ -161,6 +166,20 @@ export function ensaiando(e: { ensaio?: boolean; modoSombra?: boolean }): boolea
   return e.ensaio === true && e.modoSombra === true;
 }
 
+/**
+ * A língua desta conversa, decidida num lugar só.
+ *
+ * `preparar`, `respostaDireta`, `recuar` e `concluir` precisam da mesma
+ * resposta: se cada um decidisse por conta, bastava um esquecer para o bot
+ * abrir em espanhol e recuar em português na mesma conversa.
+ */
+export function idiomaDa(e: {
+  mensagemDoLead?: string;
+  historico?: Array<{ de: "cliente" | "consultor"; texto: string }>;
+}): Idioma {
+  return conversaEmEspanhol(e.mensagemDoLead, e.historico) ? "es" : "pt";
+}
+
 function foraDoPiloto(consultora: string): string {
   return `${consultora} ainda não está no ar (no ar: ${NO_AR.join(", ")})`;
 }
@@ -193,25 +212,29 @@ export function preparar(e: EntradaDoBot): Preparo {
     return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
   }
 
-  // ESPANHOL: o consultor assume. ✅ Elen (08/12/2026): *"trava e cala."*
+  // ESPANHOL: o bot RESPONDE, em espanhol.
   //
-  // Vem ANTES da abertura, das frases fixas e da IA de propósito. O bot só
-  // tem texto aprovado em português; responder em português quem escreveu em
-  // espanhol é um dos jeitos mais rápidos de entregar que não é o consultor.
-  // E "cuánto cuesta" não casa com a trava de dinheiro — calando aqui, a
-  // pergunta de valor nem chega perto da IA. Ver `idioma.ts`.
+  // ✅ Elen (08/12/2026), primeiro *"trava e cala"*, depois, no mesmo dia:
+  // *"mas é só traduzir o que a IA fala em português, falar em espanhol se
+  // for cliente"* — e, vendo que a rede de proteção não enxergava espanhol,
+  // *"ligar hoje"*.
   //
-  // O ensaio NÃO pula esta: ele afrouxa o relógio, não o que o bot sabe
-  // dizer. Em ensaio isto aparece no log como calar, que é a informação útil.
-  if (conversaEmEspanhol(e.mensagemDoLead, e.historico)) {
-    return { etapa: "calar", motivo: MOTIVO_ESPANHOL };
-  }
+  // Calar era o estado seguro enquanto a trava de conteúdo de `estilo.ts` só
+  // conhecia palavra portuguesa. Hoje ela conhece as duas (DINHEIRO,
+  // ASSUNTO_PROIBIDO, FRASE_DE_IA e a palavra de dia), as frases aprovadas
+  // têm gêmea em espanhol, e o prompt manda escrever em espanhol. Por isso
+  // aqui vira ESCOLHA DE LÍNGUA, e não mais silêncio.
+  //
+  // Quem decide é o que o CLIENTE escreveu, nunca o DDI: tem uruguaio que
+  // escreve em português e brasileiro que escreve em espanhol. Ver
+  // `idioma.ts`, inclusive a assimetria (na dúvida, português).
+  const idioma = idiomaDa(e);
 
   const jaEnviadas = e.mensagensJaEnviadas ?? 0;
   if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
     return {
       etapa: "responder",
-      decisao: montar(e, [frase("limite_de_mensagens", agora)], "frase_fixa"),
+      decisao: montar(e, [frase("limite_de_mensagens", agora, idioma)], "frase_fixa"),
     };
   }
 
@@ -227,6 +250,7 @@ export function preparar(e: EntradaDoBot): Preparo {
       primeiraMensagemDoLead: e.mensagemDoLead,
       referralDoMeta: e.referralDoMeta,
       quando: agora,
+      idioma,
     });
     return { etapa: "responder", decisao: montar(e, mensagens, "abertura") };
   }
@@ -249,6 +273,7 @@ export function preparar(e: EntradaDoBot): Preparo {
     // Sem isto a IA escreve "amanhã" às 7h da manhã e num sábado à
     // noite. Ela não tem relógio: quem dá a hora é o motor.
     agora,
+    idioma,
   };
   return {
     etapa: "perguntar_ia",
@@ -282,15 +307,17 @@ function ultimaDoCliente(e: EntradaDoBot): string | undefined {
 function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined {
   const pergunta = classificarPergunta(ultimaDoCliente(e));
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
+  const idioma = idiomaDa(e);
+  const onde = ondeFicaNoIdioma(persona, idioma);
 
-  if (pergunta === "localizacao" && persona.ondeFica) {
-    const d = montar(e, [persona.ondeFica], "frase_fixa");
+  if (pergunta === "localizacao" && onde) {
+    const d = montar(e, [onde], "frase_fixa");
     d.motivo = "perguntou onde fica";
     d.log = `${d.log} | respondeu onde fica, sem IA`;
     return d;
   }
   if (pergunta === "dias_de_visita") {
-    const d = montar(e, [frase("dias_de_visita", agora)], "frase_fixa");
+    const d = montar(e, [frase("dias_de_visita", agora, idioma)], "frase_fixa");
     d.motivo = "perguntou que dias atendemos";
     d.log = `${d.log} | respondeu os dias, sem IA`;
     return d;
@@ -298,13 +325,13 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
   if (pergunta === "financiamento") {
     // Elen: reforçar que é direto com a incorporadora e sem comprovação de
     // renda. É o diferencial que mais segura o lead, e não tem número nenhum.
-    const d = montar(e, [frase("modalidade_sem_burocracia", agora)], "frase_fixa");
+    const d = montar(e, [frase("modalidade_sem_burocracia", agora, idioma)], "frase_fixa");
     d.motivo = "perguntou do financiamento";
     d.log = `${d.log} | explicou a modalidade, sem IA`;
     return d;
   }
   if (pergunta === "dinheiro") {
-    const d = montar(e, [frase("sem_valor_so_no_escritorio", agora)], "frase_fixa");
+    const d = montar(e, [frase("sem_valor_so_no_escritorio", agora, idioma)], "frase_fixa");
     d.motivo = "perguntou de valor";
     d.log = `${d.log} | desconversou do valor, sem IA`;
     return d;
@@ -315,7 +342,7 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
   if (ehAlmoco(agora)) {
     const d = montar(
       e,
-      [frase("almoco_volto_logo", agora), frase("modalidade_pergunta", agora)],
+      [frase("almoco_volto_logo", agora, idioma), frase("modalidade_pergunta", agora, idioma)],
       "frase_fixa",
     );
     d.motivo = "almoço: volta às 13h30";
@@ -340,6 +367,7 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
     return calar(e, foraDoPiloto(e.consultora));
   }
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
+  const idioma = idiomaDa(e);
 
   const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
 
@@ -351,6 +379,7 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
       telefone: e.telefone,
       linkConversa: e.linkConversa,
       agoraMs: e.agoraISO ? new Date(e.agoraISO).getTime() : undefined,
+      idioma,
     });
 
     if (r.situacao === "confirmada") {
@@ -412,23 +441,25 @@ function recuar(
   const pergunta: TipoDePergunta = classificarPergunta(ultimaDoCliente(e));
   const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
+  const idioma = idiomaDa(e);
+  const onde = persona ? ondeFicaNoIdioma(persona, idioma) : undefined;
 
   let texto: string;
   let porque: string;
-  if (pergunta === "localizacao" && persona?.ondeFica) {
-    texto = persona.ondeFica;
+  if (pergunta === "localizacao" && onde) {
+    texto = onde;
     porque = "perguntou onde fica";
   } else if (pergunta === "dias_de_visita") {
-    texto = frase("dias_de_visita", agora);
+    texto = frase("dias_de_visita", agora, idioma);
     porque = "perguntou que dias atendemos";
   } else if (pergunta === "financiamento") {
-    texto = frase("modalidade_sem_burocracia", agora);
+    texto = frase("modalidade_sem_burocracia", agora, idioma);
     porque = "perguntou do financiamento";
   } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
-    texto = frase("sem_valor_so_no_escritorio", agora);
+    texto = frase("sem_valor_so_no_escritorio", agora, idioma);
     porque = "assunto de valor";
   } else {
-    texto = frase("duvida_tecnica_amanha", agora);
+    texto = frase("duvida_tecnica_amanha", agora, idioma);
     porque = "assunto do consultor";
   }
 
@@ -529,7 +560,11 @@ export function decidirBomDia(e: EntradaDoBomDia): Decisao {
   const av = devoMandarBomDia(e, agora);
   if (!av.deve) return calar(e, av.motivo);
 
-  const d = montar(e, mensagensDeBomDia(e.nomeCliente), "bom_dia");
+  // A língua vem do que o CLIENTE escreveu lá atrás, no plantão. O bom dia
+  // sai de outro fluxo, horas depois, e sem isto ele quebraria o espanhol
+  // justo na mensagem de retomada.
+  const idioma: Idioma = pareceEspanhol(e.ultimaDoCliente) ? "es" : "pt";
+  const d = montar(e, mensagensDeBomDia(e.nomeCliente, idioma, agora), "bom_dia");
   d.motivo = av.motivo;
   return d;
 }
@@ -568,7 +603,7 @@ export const BotPlantao = {
   classificarPergunta,
   pareceEspanhol,
   conversaEmEspanhol,
-  MOTIVO_ESPANHOL,
+  idiomaDa,
   decidirBomDia,
   devoMandarBomDia,
   naJanelaDoBomDia,

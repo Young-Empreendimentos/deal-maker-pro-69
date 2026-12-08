@@ -82,6 +82,34 @@ const DINHEIRO: RegExp[] = [
   /\bpreç/i,
   /\bcusta\b/i,
   /\bquanto\s+(fica|sai|custa)\b/i,
+
+  /* --- As mesmas proibições, em espanhol ---------------------------- *
+   *
+   * ⚠️ Estas linhas são a razão de o bot poder falar espanhol. Sem elas a
+   * trava ficava CEGA justamente para o uruguaio: em 08/12/2026, doze frases
+   * proibidas escritas em espanhol passaram TODAS por `validar()` — "El
+   * precio del terreno es muy bueno", "Tenemos un descuento especial para
+   * ti", "Te puedo hacer una simulación ahora mismo". Nenhuma batia em nada,
+   * porque a lista acima é de palavras portuguesas: "precio"≠"preço",
+   * "descuento"≠"desconto", e "simulación" não casa com `simula(r|ç|cao|ção)`.
+   *
+   * Ficam SEMPRE ligadas, nos dois idiomas. Mensagem em português não contém
+   * "descuento", então não custa nada — e assim ninguém precisa lembrar de
+   * passar o idioma até aqui para a rede existir. */
+  /\bprecio(s)?\b/i,
+  /\bcuesta\b/i,
+  /\bcuota(s)?\b/i,
+  /\bcu[áa]nto\b/i,
+  /\bdescuento(s)?\b/i,
+  /\bintereses\b/i,
+  /\bse[ñn]a\b/i, // "seña" = sinal
+  /\banticipo\b/i,
+  /\bentrega\s+inicial\b/i,
+  /\bsimulaci[óo]n\b/i,
+  /\bpresupuesto\b/i,
+  /\bmensualidad(es)?\b/i,
+  /\bplan\s+de\s+pago\b/i,
+  /\bpagar[ée]s\b/i,
 ];
 
 /**
@@ -100,7 +128,9 @@ const TEM_ALGARISMO = /\d/;
 
 /** Assuntos que são do consultor, não do bot. */
 const ASSUNTO_PROIBIDO: RegExp[] = [
-  /\breserv(a|ar|ado|amos)\b/i,
+  // "reservo" entrou junto: vale nas duas línguas, e era o furo de
+  // "Te reservo el terreno hasta mañana", que passava limpo.
+  /\breserv(a|ar|ado|amos|o|aremos)\b/i,
   /\bdisponibilidade\s+de\s+lote/i,
   /\blote\s*\d/i, // "lote 14"
   /\bquadra\s*\d/i,
@@ -112,6 +142,16 @@ const ASSUNTO_PROIBIDO: RegExp[] = [
   /\bentrega\s+da\s+obra/i,
   /\bmatr[íi]cula/i,
   /\bfinanciar\b/i,
+
+  /* --- Em espanhol. "escritura", "contrato", "jurídic", "matrícula" e
+   * "financiar" são a mesma palavra e já estão cobertos acima. --------- */
+  /\bdisponibilidad\s+de\s+(lote|terreno)/i,
+  /\bmanzana\s*\d/i, // quadra
+  /\bnotar[ií]a\b/i, // cartório
+  /\bplazo\s+de\s+(la\s+)?obra/i,
+  /\bentrega\s+de\s+(la\s+)?obra/i,
+  /\bpartida\s+de\s+nacimiento\b/i, // documentação de estrangeiro: é do consultor
+  /\bacta\s+de\s+nacimiento\b/i,
 ];
 
 /**
@@ -144,6 +184,26 @@ const FRASE_DE_IA: RegExp[] = [
   /\bpor\s+fim,/i,
   /\bvamos\s+l[áa]!/i,
   /\bconte\s+comigo\b/i,
+
+  /* --- O mesmo rastro de IA, em espanhol ---------------------------- *
+   * O Diego escreve espanhol de fronteira, curto e informal. Nada disto
+   * aparece nas mensagens reais dele — é tudo tradução de atendimento. */
+  /\bno\s+dude(s)?\s+en\b/i,
+  /\bestoy\s+(aqu[íi]\s+)?para\s+ayudar(te|le)\b/i,
+  /\b(en\s+qu[ée]|c[óo]mo)\s+puedo\s+ayudar(te|le)\b/i,
+  /\b(comprendo|entiendo)\s+(perfectamente|completamente)\b/i,
+  /\bcabe\s+(destacar|mencionar|se[ñn]alar)\b/i,
+  /\bes\s+importante\s+(destacar|mencionar|resaltar)\b/i,
+  /\bquedo\s+a\s+(su|tu)\s+disposici[óo]n\b/i,
+  /\batentamente\b/i,
+  /\bestimad[oa]\b/i,
+  /\ben\s+resumen\b/i,
+  /\bpor\s+[úu]ltimo,/i,
+  /\bexcelente\s+pregunta\b/i,
+  /\bespero\s+haber\s+ayudado\b/i,
+  /\bcuenta\s+conmigo\b/i,
+  /\bprimeramente\b/i,
+  /\bsi[ée]ntete\s+libre\s+de\b/i,
 ];
 
 /** Placeholder que escapou do prompt. */
@@ -202,15 +262,32 @@ function contarFrases(texto: string): number {
  * quando não tem ninguém no escritório. ⚙️ em vez de pedir por favor no
  * prompt — o prompt também pede, mas quem garante é esta trava.
  * ------------------------------------------------------------------ */
-const PALAVRA_FORA_DE_HORA: Record<SituacaoDoRelogio, string[]> = {
+/**
+ * ⚠️ EM ESPANHOL "mañana" É AS DUAS COISAS: *amanhã* e *manhã*.
+ *
+ * Por isso aqui entra regex, e não só pedaço de texto. "Hoy por la mañana"
+ * está CERTO às 7h e ERRADO às 23h; "mañana" sozinho é o contrário. O que
+ * separa os dois é o "la" na frente — daí o `(?<!la\s)`.
+ *
+ * Errar para o lado de barrar não é de graça: a mensagem reprovada cai no
+ * texto fixo. Mas dizer o dia errado para o cliente é pior.
+ */
+const PALAVRA_FORA_DE_HORA: Record<SituacaoDoRelogio, Array<string | RegExp>> = {
   // Ela volta do almoço hoje à tarde: nem "amanhã", nem "de manhã".
-  no_almoco: ["amanhã", "amanha", "hoje de manhã", "hoje de manha"],
-  // O escritório abre HOJE, daqui a pouco.
-  hoje_cedo: ["amanhã", "amanha"],
+  // Em espanhol as duas são "mañana", então barrar a palavra inteira acerta.
+  no_almoco: ["amanhã", "amanha", "hoje de manhã", "hoje de manha", /ma[ñn]ana/i],
+  // O escritório abre HOJE, daqui a pouco. "Por la mañana" pode; "mañana" não.
+  hoje_cedo: ["amanhã", "amanha", /(?<!la\s)ma[ñn]ana/i],
   // Noite (ou domingo): a manhã de hoje já passou.
-  amanha_cedo: ["hoje de manhã", "hoje de manha", "hoje cedo"],
+  amanha_cedo: [
+    "hoje de manhã",
+    "hoje de manha",
+    "hoje cedo",
+    /hoy\s+(por\s+la\s+)?(ma[ñn]ana|temprano)/i,
+    /esta\s+ma[ñn]ana/i,
+  ],
   // Sábado à noite: amanhã é domingo, e domingo não abre.
-  na_segunda: ["amanhã", "amanha"],
+  na_segunda: ["amanhã", "amanha", /(?<!la\s)ma[ñn]ana/i],
 };
 
 function validarUma(
@@ -243,8 +320,11 @@ function validarUma(
   }
   const baixo = texto.toLowerCase();
   for (const palavra of PALAVRA_FORA_DE_HORA[situacao]) {
-    if (baixo.includes(palavra)) {
-      push("dia_errado", `disse "${palavra}" e agora é ${situacao}`);
+    const bateu =
+      typeof palavra === "string" ? baixo.includes(palavra) : palavra.test(baixo);
+    if (bateu) {
+      const como = typeof palavra === "string" ? palavra : palavra.source;
+      push("dia_errado", `disse "${como}" e agora é ${situacao}`);
     }
   }
   const emojis = contarEmojis(texto);

@@ -19,7 +19,8 @@
  * **barrio**, **boleto**.
  */
 
-import type { ChaveFrase, SituacaoDoRelogio } from "./frases";
+import type { ChaveFrase } from "./frases";
+import type { SituacaoDoRelogio } from "./janela";
 
 /** Gêmeo de `JEITO_DE_DIZER`: como o bot se refere a "quando". */
 export const JEITO_DE_DIZER_ES: Record<
@@ -193,3 +194,31 @@ export const PALAVRA_DE_DIA_ES: Record<SituacaoDoRelogio, string[]> = {
  * Enquanto não estiver tudo isso feito, `idioma.ts` cala e o consultor assume.
  * Esse é o estado seguro, e é o que está no ar.
  */
+
+/** Dias da semana, na ordem do `emBRT` (1 = segunda). */
+export const DIAS_ES = [
+  "lunes",
+  "martes",
+  "miércoles",
+  "jueves",
+  "viernes",
+  "sábado",
+  "domingo",
+];
+
+/**
+ * Gêmeo de `mensagemDeConfirmacao`. É a mensagem mais importante do bot:
+ * é a única que marca compromisso com hora.
+ *
+ * "Te espero" em vez de "voy a esperarte": é o que o Diego escreve.
+ */
+export function mensagemDeConfirmacaoES(p: {
+  tipo: string;
+  nomeCliente?: string;
+  dia: string;
+  hhmm: string;
+}): string {
+  const nome = p.nomeCliente ? ` ${p.nomeCliente}` : "";
+  const onde = /bairro/i.test(p.tipo) ? "en el barrio" : "en el loteo";
+  return `¡Perfecto${nome}! Queda agendado para el ${p.dia} a las ${p.hhmm}, te espero ${onde} 😊`;
+}

@@ -31,6 +31,14 @@
  * saída possível é uma frase aprovada. O pior caso é responder "te explico
  * amanhã" para quem perguntou o endereço — que é exatamente o que ele fazia
  * antes.
+ *
+ * ⚠️ AS LISTAS SÃO BILÍNGUES (08/12/2026).
+ * Quando o bot passou a falar espanhol, o teste de ponta a ponta mostrou que
+ * *"¿Cuánto cuesta el terreno?"* caía em `outra` e ia para a IA, em vez de
+ * bater na desculpa do escritório. Era o MESMO defeito da trava de estilo:
+ * lista de palavra portuguesa, cliente escrevendo espanhol. As palavras das
+ * duas línguas ficam juntas aqui porque não se cruzam — ninguém escreve
+ * "cuánto" em português — e assim não existe jeito de esquecer de ligar.
  */
 
 export type TipoDePergunta =
@@ -61,15 +69,40 @@ const LOCALIZACAO =
 const DIAS_DE_VISITA =
   /\b(que\s+dias?|quais?\s+dias?|qual\s+(o\s+)?hor[áa]rio|que\s+hor[áa]rio|atendem?\s+(s[áa]bado|domingo|fim\s+de\s+semana)|abre\w*\s+(s[áa]bado|domingo)|funciona\s+(s[áa]bado|domingo|aos)|posso\s+(ir|visitar)\s+(que|qual|quando)|quando\s+posso\s+(ir|visitar|conhecer))\b/i;
 
+/* ------------------------------------------------------------------ *
+ * As MESMAS perguntas, em espanhol.
+ *
+ * Listas separadas de propósito: as portuguesas acima são calibradas contra
+ * 1.279 mensagens reais e não se mexe nelas sem olhar os dados de novo.
+ * Estas aqui são a tradução, e a ordem de consulta é a mesma — dinheiro
+ * primeiro, porque *"¿cuánto sale la financiación?"* é pergunta de valor.
+ * ------------------------------------------------------------------ */
+
+const DINHEIRO_ES =
+  /\b(cu[áa]nto|precio|cuesta|cuota|cuotas|se[ñn]a|anticipo|presupuesto|simulaci[óo]n|descuento|mensualidad|mensualidades|entrega\s+inicial|al\s+contado)\b/i;
+
+const FINANCIAMENTO_ES =
+  /\b(financiaci[óo]n|financiado|comprobaci[óo]n\s+de\s+ingresos|an[áa]lisis\s+de\s+cr[ée]dito|ingresos)\b/i;
+
+const LOCALIZACAO_ES =
+  /\b(d[óo]nde|ubicaci[óo]n|direcci[óo]n|qu[ée]\s+barrio|c[óo]mo\s+llego|c[óo]mo\s+hago\s+para\s+llegar|queda\s+(cerca|donde)|en\s+qu[ée]\s+ciudad|qu[ée]\s+ciudad|zona)\b/i;
+
+const DIAS_DE_VISITA_ES =
+  /\b(qu[ée]\s+d[ií]as?|cu[áa]les?\s+d[ií]as?|qu[ée]\s+horario|a\s+qu[ée]\s+hora|atienden?\s+(el\s+)?(s[áa]bado|domingo|fin\s+de\s+semana)|abren?\s+(el\s+)?(s[áa]bado|domingo)|cu[áa]ndo\s+puedo\s+(ir|visitar|conocer))\b/i;
+
 /**
  * Classifica a última mensagem do cliente.
  * Sem texto, ou texto que não encaixa, devolve "outra".
  */
 export function classificarPergunta(texto?: string): TipoDePergunta {
   if (!texto || texto.trim().length < 2) return "outra";
-  if (DINHEIRO.test(texto)) return "dinheiro";
-  if (FINANCIAMENTO.test(texto)) return "financiamento";
-  if (DIAS_DE_VISITA.test(texto)) return "dias_de_visita";
-  if (LOCALIZACAO.test(texto)) return "localizacao";
+  if (DINHEIRO.test(texto) || DINHEIRO_ES.test(texto)) return "dinheiro";
+  if (FINANCIAMENTO.test(texto) || FINANCIAMENTO_ES.test(texto)) {
+    return "financiamento";
+  }
+  if (DIAS_DE_VISITA.test(texto) || DIAS_DE_VISITA_ES.test(texto)) {
+    return "dias_de_visita";
+  }
+  if (LOCALIZACAO.test(texto) || LOCALIZACAO_ES.test(texto)) return "localizacao";
   return "outra";
 }

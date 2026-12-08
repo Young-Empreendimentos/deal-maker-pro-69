@@ -13,7 +13,8 @@
  */
 
 import { avaliarVisita, emBRT } from "./janela";
-import { frase } from "./frases";
+import { frase, type Idioma } from "./frases";
+import { DIAS_ES, mensagemDeConfirmacaoES } from "./espanhol";
 import type { Persona } from "./abertura";
 
 export interface VisitaExtraida {
@@ -61,6 +62,8 @@ export function agendar(
     linkConversa?: string;
     /** Instante de referência, para o teste não virar bomba-relógio. */
     agoraMs?: number;
+    /** A língua da conversa. O e-mail NÃO muda: ele é para o consultor. */
+    idioma?: Idioma;
   },
 ): ResultadoAgendamento {
   const quando = new Date(visita.dataISO);
@@ -68,6 +71,7 @@ export function agendar(
     return { situacao: "invalida", motivo: `data não entendida: ${visita.dataISO}` };
   }
   const agoraMs = dados.agoraMs ?? Date.now();
+  const idioma: Idioma = dados.idioma ?? "pt";
   if (quando.getTime() < agoraMs - 60 * 60 * 1000) {
     return { situacao: "invalida", motivo: "data no passado" };
   }
@@ -77,13 +81,13 @@ export function agendar(
   const extenso = porExtenso(visita.dataISO);
 
   if (avaliacao.tipo === "oferece_outro_dia") {
-    return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs)) };
+    return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs), idioma) };
   }
 
   if (avaliacao.tipo === "encaminha") {
     return {
       situacao: "encaminhada",
-      mensagem: frase("visita_fora_do_horario", new Date(agoraMs)),
+      mensagem: frase("visita_fora_do_horario", new Date(agoraMs), idioma),
       email: montarEmail({
         ...dados,
         titulo: "Pedido de horário especial",
@@ -97,7 +101,7 @@ export function agendar(
   return {
     situacao: "confirmada",
     quandoISO: visita.dataISO,
-    mensagem: mensagemDeConfirmacao(dados.persona, dados.nomeCliente, quando),
+    mensagem: mensagemDeConfirmacao(dados.persona, dados.nomeCliente, quando, idioma),
     email: montarEmail({
       ...dados,
       titulo: "Visita agendada pelo plantão",
@@ -113,9 +117,19 @@ export function mensagemDeConfirmacao(
   p: Persona,
   nomeCliente: string | undefined,
   quando: Date,
+  idioma: Idioma = "pt",
 ): string {
   const { hora, minuto, diaSemana } = emBRT(quando);
   const hhmm = minuto === 0 ? `${hora}h` : `${hora}h${String(minuto).padStart(2, "0")}`;
+  if (idioma === "es") {
+    return mensagemDeConfirmacaoES({
+      tipo: p.tipo,
+      nomeCliente,
+      dia: DIAS_ES[diaSemana - 1],
+      // Em espanhol a hora se diz "10:00", não "10h".
+      hhmm: minuto === 0 ? `${hora}:00` : `${hora}:${String(minuto).padStart(2, "0")}`,
+    });
+  }
   const dia = DIAS[diaSemana - 1].replace("-feira", "");
   const nome = nomeCliente ? ` ${nomeCliente}` : "";
   const onde = p.tipo === "bairro" ? "no bairro" : "no loteamento";

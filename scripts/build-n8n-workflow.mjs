@@ -480,6 +480,11 @@ const d = BotPlantao.decidirBomDia({
   leadRespondeu: l.lead_respondeu === true,
   jaMandouBomDia: l.ja_mandou_bom_dia === true,
   minutosDesdeUltimaDoBot: Number(l.minutos_desde_ultima_do_bot),
+  // A LINGUA da conversa de ontem a noite. Sem isto o bot falaria espanhol
+  // o plantao inteiro e "Bom dia!" as 7h45, que e pior do que nunca ter
+  // falado espanhol. A coluna veio na funcao crm.bot_plantao_followup_manha
+  // em 08/12/2026; quem decide a lingua continua sendo o codigo, nao o DDI.
+  ultimaDoCliente: l.ultima_do_cliente,
   // ⚠️ ISTO ESTAVA CRAVADO EM true. Os outros tres fluxos liam o
   // interruptor; este nao. Resultado: o bom dia das 7h45 decidiria,
   // gravaria "sombra" no log e NAO MANDARIA NADA — para sempre, com o

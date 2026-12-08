@@ -989,49 +989,57 @@ for (const arquivo of ARQUIVOS) {
       "cala quando a consultora já respondeu",
     );
 
-    // ESPANHOL: o consultor assume. ✅ Elen (08/12/2026): "trava e cala".
+    // ESPANHOL: o bot RESPONDE, em espanhol.
     //
-    // Conferido no NÓ GERADO, não só no motor: o bot só tem frase aprovada
-    // em português, e "cuánto cuesta" nem casa com a trava de dinheiro.
-    // O par português embaixo é o que impede o conserto de virar outro
-    // problema — calar lead brasileiro custa mais que responder torto.
-    const emEspanhol = [
-      ["Hola, cuánto cuesta el terreno?", true],
-      ["Diego buen día, me interesa", true],
-      ["Muchas gracias y disculpa la molestia", true],
-      ["Quanto custa o terreno?", false],
-      ["Ti sabe me dizer que data irão entregar os terrenos?", false],
-      ["Oi não conheço", false],
+    // ✅ Elen (08/12/2026): primeiro "trava e cala", depois "é só traduzir o
+    // que a IA fala em português" e, vendo que a rede não enxergava espanhol,
+    // "ligar hoje".
+    //
+    // Conferido no NÓ GERADO, não só no motor: o que vai para o n8n é este
+    // bloco, e já aconteceu de o motor estar certo e o bloco não.
+    //
+    // A prova de cada caso é uma PALAVRA que só existe numa das versões da
+    // frase aprovada — "oficina" na espanhola, "escritório" na portuguesa.
+    // Comparar palavra é burro e não mente.
+    const idiomaNaSaida = [
+      // [o que o lead escreveu, ja_enviadas, trecho que TEM que sair, trecho PROIBIDO]
+      ["Hola, cuánto cuesta el terreno?", 1, "oficina", "escritório"],
+      ["¿Cuál es el precio?", 1, "oficina", "escritório"],
+      ["Quanto custa o terreno?", 1, "escritório", "oficina"],
+      // Portunhol de fronteira: tem marca portuguesa, então fala português.
+      // O payload de teste vem de anúncio, então a abertura é a do anúncio:
+      // "tudo bem?" + "Eu sou o Diego" de um lado, "¿cómo estás?" + "Soy
+      // Diego" do outro.
+      ["Ti sabe me dizer que data irão entregar os terrenos?", 0, "Eu sou o Diego", "Soy Diego"],
+      ["Hola, me interesa el terreno", 0, "Soy Diego", "Eu sou o Diego"],
+      ["Oi não conheço", 0, "Eu sou o Diego", "Soy Diego"],
     ];
-    for (const [texto, deveCalar] of emEspanhol) {
+    for (const [texto, jaEnviadas, temQueTer, proibido] of idiomaNaSaida) {
       try {
         const ent = rodarCodeNode(normalizar.parameters.jsCode, {
           json: { body: { ...PAYLOAD_CHATWOOT, content: texto } },
         })[0].json;
         const rr = rodarCodeNode(decisor.parameters.jsCode, {
-          json: { ja_respondeu: false, ja_enviadas: 1 },
+          json: { ja_respondeu: false, ja_enviadas: jaEnviadas },
           porNo: { "Normalizar entrada": ent },
           agora: "2026-12-03T23:00:00Z", // 20h BRT, dentro da janela
         })[0].json;
-        // O que se mede aqui é a trava do IDIOMA, não "calou ou não".
-        // A fase 1 cala em português também, por não ter IA ("conversa em
-        // andamento") — e isso é certo. Confundir os dois fazia o sensor
-        // acusar a fase 1 de um defeito que ela não tem.
-        const porEspanhol = /espanhol/i.test(rr.motivo || "");
-        const certo = porEspanhol === deveCalar;
+        const dito = (rr.mensagens || []).join(" ");
+        const certo = dito.includes(temQueTer) && !dito.includes(proibido);
         (certo ? ok : erro)(
-          `${deveCalar ? "espanhol" : "português"}: ${JSON.stringify(texto.slice(0, 34))} -> ` +
-            `${porEspanhol ? "cala pelo idioma" : "a trava do idioma não entra"}` +
-            `${certo ? "" : " (ERRADO: motivo=" + rr.motivo + ")"}`,
+          `idioma: ${JSON.stringify(texto.slice(0, 34))} -> espera "${temQueTer}"` +
+            `${certo ? "" : ' (ERRADO: disse "' + dito.slice(0, 70) + '" | motivo=' + rr.motivo + ")"}`,
         );
-        if (deveCalar) {
-          const falou = Array.isArray(rr.mensagens) && rr.mensagens.length > 0;
-          (!falou ? ok : erro)("  e não escreveu nada: " + rr.mensagens);
-        }
       } catch (e) {
-        erro(`espanhol (${texto.slice(0, 20)}) estourou: ${e.message}`);
+        erro(`idioma (${texto.slice(0, 20)}) estourou: ${e.message}`);
       }
     }
+
+    // E a trava velha não pode ter sobrado em lugar nenhum: se ela voltar,
+    // o bot volta a calar para uruguaio sem ninguém perceber.
+    (!decisor.parameters.jsCode.includes("quem responde é o consultor")
+      ? ok
+      : erro)("  a trava velha de calar em espanhol saiu do bloco");
   } catch (e) {
     erro(`"${decisor?.name}" estourou: ${e.message}`);
   }

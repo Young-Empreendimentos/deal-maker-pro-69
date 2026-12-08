@@ -75,6 +75,43 @@ describe("o que o bot NÃO pode calar por engano", () => {
   });
 });
 
+describe("formulário do Meta: só conta o que a PESSOA escreveu", () => {
+  // Mensagens reais de números +598 (90 dias). O cabeçalho é do lead; o resto
+  // é o formulário da Young, em português. São 42 das 146 primeiras mensagens
+  // de uruguaio, e 40 delas trazem "hola".
+  const FORM_URUGUAIO =
+    "¡Hola! Completé el formulario y me gustaría obtener más información sobre el negocio.\n\n" +
+    "Qual é a sua renda familiar mensal aproximada?: 5 a 10 mil reais\n" +
+    "Full name: Ana Paula Cuña Poggi\n" +
+    "Qual o melhor horário para entrarmos em contato?: Entre 15h e 18h\n" +
+    "Phone number: +59891069604\n" +
+    "Quanto você pode pagar de entrada hoje?: Sem entrada";
+
+  const FORM_BRASILEIRO =
+    "Olá! Preenchi o formulário e gostaria de mais informações sobre o negócio.\n\n" +
+    "Qual seu principal interesse?: Moradia\n" +
+    "Full name: Marcos Silva\n" +
+    "Quanto você pode pagar de entrada hoje?: Sem entrada";
+
+  it("uruguaio que preencheu o formulário é espanhol", () => {
+    expect(pareceEspanhol(FORM_URUGUAIO)).toBe(true);
+  });
+
+  it("brasileiro que preencheu o MESMO formulário continua português", () => {
+    expect(pareceEspanhol(FORM_BRASILEIRO)).toBe(false);
+  });
+
+  it("sem formulário, nada é cortado", () => {
+    expect(pareceEspanhol("Bom dia\nvi o anúncio de vocês")).toBe(false);
+    expect(pareceEspanhol("Hola\nme interesa el terreno")).toBe(true);
+  });
+
+  it("formulário sem nada escrito antes: decide com o que tem", () => {
+    const so = "Full name: Marcos Silva\nQuanto você pode pagar?: Sem entrada";
+    expect(pareceEspanhol(so)).toBe(false);
+  });
+});
+
 describe("a conversa inteira, não só a última linha", () => {
   it("o lead falou espanhol lá atrás e agora só disse ok: continua calado", () => {
     expect(

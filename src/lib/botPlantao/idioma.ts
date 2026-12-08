@@ -1,7 +1,14 @@
 /**
- * ESPANHOL: o bot cala e deixa para o consultor.
+ * ESPANHOL: em que língua esta conversa acontece.
  *
- * ✅ Elen (08/12/2026), depois de ver os números: *"trava e cala."*
+ * ✅ Elen (08/12/2026), três decisões no mesmo dia: *"trava e cala"*,
+ * depois *"mas é só traduzir o que a IA fala em português, falar em espanhol
+ * se for cliente"*, e por fim, vendo que a rede de proteção não enxergava
+ * espanhol, *"ligar hoje"*.
+ *
+ * Este arquivo é o mesmo desde a primeira versão: ele só responde *"isto
+ * está em espanhol?"*. O que MUDOU foi o que o motor faz com a resposta —
+ * antes calava, agora troca de língua. Ver `idiomaDa()` em `n8nEntry.ts`.
  *
  * Por que isto existe
  * -------------------
@@ -144,6 +151,42 @@ const algum = (texto: string, lista: RegExp[]) =>
   lista.some((re) => re.test(texto));
 
 /**
+ * ⚠️ O FORMULÁRIO DO META É EM PORTUGUÊS — MESMO QUANDO O LEAD É URUGUAIO.
+ *
+ * O lead que clica no anúncio chega assim:
+ *
+ *   ¡Hola! Completé el formulario y me gustaría obtener más información…
+ *   (linha em branco)
+ *   Qual é a sua renda familiar mensal aproximada?: 5 a 10 mil reais
+ *   Full name: Ana Paula …
+ *   Quanto você pode pagar de entrada hoje?: Sem entrada
+ *
+ * A primeira linha é da pessoa. O resto é formulário, escrito pela Young, em
+ * português — e tem "qual", "quanto", "você". Sem cortar isso fora, a conta
+ * de sinais dá PORTUGUÊS e o bot responde em português a quem escreveu
+ * "¡Hola!".
+ *
+ * Não é caso raro: **42 das 146 primeiras mensagens de número +598 em 90
+ * dias** são formulário do Meta, e **40 dessas 42 trazem "hola"**. É quase um
+ * terço do público uruguaio, logo na mensagem em que o bot abre a conversa.
+ *
+ * Então aqui fica só o que a PESSOA escreveu. O corte é conservador: só
+ * acontece quando há marca de formulário, e só se sobrar texto de verdade.
+ */
+const MARCA_DE_FORMULARIO = /(^|\n)\s*(full name|phone number|email)\s*:|\?\s*:/i;
+
+export function soOQueAPessoaEscreveu(texto: string): string {
+  if (!MARCA_DE_FORMULARIO.test(texto)) return texto;
+  const emBranco = texto.indexOf("\n\n");
+  const corte = emBranco > 0 ? emBranco : texto.indexOf("\n");
+  if (corte <= 0) return texto;
+  const cabeca = texto.slice(0, corte).trim();
+  // Se a pessoa não escreveu nada antes do formulário, vale o texto inteiro:
+  // é melhor decidir com o formulário do que decidir com nada.
+  return cabeca.length >= 3 ? cabeca : texto;
+}
+
+/**
  * A mensagem foi escrita em espanhol?
  *
  * Só devolve `true` com pelo menos uma marca espanhola e NENHUMA portuguesa.
@@ -151,7 +194,7 @@ const algum = (texto: string, lista: RegExp[]) =>
  * sinal o bot fala.
  */
 export function pareceEspanhol(texto?: string | null): boolean {
-  const original = (texto ?? "").trim();
+  const original = soOQueAPessoaEscreveu((texto ?? "").trim()).trim();
   if (original.length < 3) return false;
   if (PORTUGUES_NO_ORIGINAL.test(original)) return false;
   const limpo = semAcento(original);
@@ -176,6 +219,3 @@ export function conversaEmEspanhol(
   return historico.some((m) => m.de === "cliente" && pareceEspanhol(m.texto));
 }
 
-/** O motivo que vai para o log, igual em todos os fluxos. */
-export const MOTIVO_ESPANHOL =
-  "mensagem em espanhol: quem responde é o consultor";

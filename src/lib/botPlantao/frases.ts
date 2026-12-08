@@ -20,6 +20,18 @@
  */
 
 import { situacaoDoRelogio, type SituacaoDoRelogio } from "./janela";
+import { FRASES_ES, JEITO_DE_DIZER_ES } from "./espanhol";
+
+/**
+ * A língua em que o bot está falando NESTA conversa.
+ *
+ * Quem decide é `idioma.ts`, olhando o que o CLIENTE escreveu — nunca o DDI,
+ * nunca a IA. O default é sempre "pt": quem esquecer de passar o idioma
+ * continua falando português, que é o comportamento de antes.
+ */
+export type Idioma = "pt" | "es";
+
+export const IDIOMAS: Idioma[] = ["pt", "es"];
 
 export type ChaveFrase =
   | "modalidade_pergunta"
@@ -168,8 +180,12 @@ function trocarMarcador(modelo: string, marcador: string, texto: string): string
 }
 
 /** O modelo com os marcadores já resolvidos para um momento. */
-export function renderizar(modelo: string, situacao: SituacaoDoRelogio): string {
-  const jeito = JEITO_DE_DIZER[situacao];
+export function renderizar(
+  modelo: string,
+  situacao: SituacaoDoRelogio,
+  idioma: Idioma = "pt",
+): string {
+  const jeito = (idioma === "es" ? JEITO_DE_DIZER_ES : JEITO_DE_DIZER)[situacao];
   return trocarMarcador(
     trocarMarcador(modelo, "{QUANDO_CEDO}", jeito.cedo),
     "{QUANDO}",
@@ -183,8 +199,13 @@ export function renderizar(modelo: string, situacao: SituacaoDoRelogio): string 
  * `quando` é obrigatório na prática: quem não passar pega o relógio da
  * máquina, e em teste isso vira bomba-relógio.
  */
-export function frase(chave: ChaveFrase, quando: Date = new Date()): string {
-  return renderizar(FRASES[chave], situacaoDoRelogio(quando));
+export function frase(
+  chave: ChaveFrase,
+  quando: Date = new Date(),
+  idioma: Idioma = "pt",
+): string {
+  const tabela = idioma === "es" ? FRASES_ES : FRASES;
+  return renderizar(tabela[chave], situacaoDoRelogio(quando), idioma);
 }
 
 /**
@@ -197,7 +218,14 @@ export function frase(chave: ChaveFrase, quando: Date = new Date()): string {
  */
 export function ehFraseAprovada(texto: string): boolean {
   const t = texto.trim();
-  return Object.values(FRASES).some((f) =>
-    SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s).trim() === t),
-  );
+  // Os DOIS idiomas. Uma frase espanhola aprovada não pode cair nas regras de
+  // conteúdo: a da burocracia fala de "financiación", e a de valor fala de
+  // "simulación" — as duas levariam reprova de dinheiro, igual as gêmeas em
+  // português levariam se não estivessem nesta lista.
+  return IDIOMAS.some((idioma) => {
+    const tabela = idioma === "es" ? FRASES_ES : FRASES;
+    return Object.values(tabela).some((f) =>
+      SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s, idioma).trim() === t),
+    );
+  });
 }
