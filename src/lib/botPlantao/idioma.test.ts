@@ -82,9 +82,9 @@ describe("formulário do Meta: só conta o que a PESSOA escreveu", () => {
   const FORM_URUGUAIO =
     "¡Hola! Completé el formulario y me gustaría obtener más información sobre el negocio.\n\n" +
     "Qual é a sua renda familiar mensal aproximada?: 5 a 10 mil reais\n" +
-    "Full name: Ana Paula Cuña Poggi\n" +
+    "Full name: María Exemplo\n" +
     "Qual o melhor horário para entrarmos em contato?: Entre 15h e 18h\n" +
-    "Phone number: +59891069604\n" +
+    "Phone number: +59899000001\n" +
     "Quanto você pode pagar de entrada hoje?: Sem entrada";
 
   const FORM_BRASILEIRO =

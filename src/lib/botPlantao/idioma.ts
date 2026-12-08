@@ -158,7 +158,7 @@ const algum = (texto: string, lista: RegExp[]) =>
  *   ¡Hola! Completé el formulario y me gustaría obtener más información…
  *   (linha em branco)
  *   Qual é a sua renda familiar mensal aproximada?: 5 a 10 mil reais
- *   Full name: Ana Paula …
+ *   Full name: María Exemplo
  *   Quanto você pode pagar de entrada hoje?: Sem entrada
  *
  * A primeira linha é da pessoa. O resto é formulário, escrito pela Young, em
