@@ -6,7 +6,20 @@
  * elas saem VERBATIM. A IA escolhe QUANDO usar; nunca COMO escrever.
  *
  * Texto aprovado pela Elen em 03/12/2026.
+ *
+ * ⚠️ {QUANDO} e {QUANDO_CEDO} não são enfeite: são a hora certa, calculada.
+ *
+ * ✅ Elen (08/12/2026): *"quando for falar de manhã, tem q cuidar, nao pode
+ * falar amanha no escitorio ne, tem q ter o sentido q dia vai ser, se e
+ * noite ou de manha, se e dia de atendimento e etc, atendimento de segunda
+ * a sabado."*
+ *
+ * O bot fala de madrugada, de manhã cedo, no almoço, de noite e no domingo.
+ * "Amanhã" só está certo numa parte disso. Quem resolve é o relógio, em
+ * `situacaoDoRelogio` — nunca a IA, nunca um texto fixo.
  */
+
+import { situacaoDoRelogio, type SituacaoDoRelogio } from "./janela";
 
 export type ChaveFrase =
   | "modalidade_pergunta"
@@ -20,6 +33,37 @@ export type ChaveFrase =
   | "dias_de_visita"
   | "almoco_volto_logo"
   | "bom_dia_retomada";
+
+/**
+ * Como cada momento é dito, em palavras de gente.
+ *
+ * `normal` entra no meio da frase ("te explico direitinho {QUANDO}").
+ * `cedo` é quando a frase promete a primeira hora ("{QUANDO_CEDO} eu te
+ * mando algumas propostas").
+ */
+export const JEITO_DE_DIZER: Record<
+  SituacaoDoRelogio,
+  { normal: string; cedo: string }
+> = {
+  // 12h-13h30: ela está almoçando e volta daqui a pouco, hoje mesmo.
+  no_almoco: {
+    normal: "assim que eu voltar do almoço",
+    cedo: "assim que eu voltar do almoço",
+  },
+  // 0h-8h: o escritório abre HOJE. Era aqui que o bot dizia "amanhã".
+  hoje_cedo: { normal: "hoje de manhã", cedo: "hoje de manhã" },
+  // Noite comum, e o domingo inteiro: amanhã tem atendimento.
+  amanha_cedo: { normal: "amanhã", cedo: "amanhã cedo" },
+  // Sábado depois das 18h: amanhã é domingo, e domingo não abre.
+  na_segunda: { normal: "na segunda", cedo: "na segunda de manhã" },
+};
+
+export const SITUACOES_DO_RELOGIO: SituacaoDoRelogio[] = [
+  "no_almoco",
+  "hoje_cedo",
+  "amanha_cedo",
+  "na_segunda",
+];
 
 export const FRASES: Record<ChaveFrase, string> = {
   /* --- Modalidade de financiamento: pode falar, porque não tem número --- */
@@ -37,7 +81,7 @@ export const FRASES: Record<ChaveFrase, string> = {
 
   /** Qualquer pergunta de preço, parcela, desconto ou simulação. */
   sem_valor_so_no_escritorio:
-    "A simulação certinha eu só consigo rodar no sistema do escritório. Amanhã cedo eu te mando algumas propostas, que horas fica bom pra ti?",
+    "A simulação certinha eu só consigo rodar no sistema do escritório. {QUANDO_CEDO} eu te mando algumas propostas, que horas fica bom pra ti?",
 
   /**
    * ✅ Elen (03/12/2026): a frase não pode morrer em "te explico amanhã" —
@@ -49,13 +93,12 @@ export const FRASES: Record<ChaveFrase, string> = {
    * conhece o lugar. De quebra, é a deixa natural para a visita.
    */
   duvida_tecnica_amanha:
-    "Boa pergunta! Te explico direitinho amanhã. Você já conhece o empreendimento, sabe onde ficamos?",
+    "Boa pergunta! Te explico direitinho {QUANDO}. Você já conhece o empreendimento, sabe onde ficamos?",
 
-  limite_de_mensagens:
-    "Vou te responder certinho logo cedo, combinado?",
+  limite_de_mensagens: "Vou te responder certinho {QUANDO}, combinado?",
 
   visita_fora_do_horario:
-    "Consigo verificar um horário especial pra ti. Deixa eu confirmar com a equipe e te retorno amanhã cedo pra fechar, pode ser?",
+    "Consigo verificar um horário especial pra ti. Deixa eu confirmar com a equipe e te retorno {QUANDO_CEDO} pra fechar, pode ser?",
 
   visita_domingo:
     "No domingo não temos atendimento. Consigo te receber no sábado ou na segunda, qual fica melhor?",
@@ -102,17 +145,59 @@ export const FRASES_DE_MODALIDADE: ChaveFrase[] = [
   "modalidade_sem_burocracia",
 ];
 
-/** Texto exato de uma frase aprovada. */
-export function frase(chave: ChaveFrase): string {
-  return FRASES[chave];
+const MAIUSCULA = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Troca um marcador pelo texto, com maiúscula se ele abre a frase.
+ *
+ * Sem regex de propósito: contrabarra em texto gerado já se perdeu no
+ * caminho duas vezes num dia só. Procurar e cortar é mais burro e não mente.
+ */
+function trocarMarcador(modelo: string, marcador: string, texto: string): string {
+  let s = modelo;
+  for (;;) {
+    const i = s.indexOf(marcador);
+    if (i < 0) return s;
+    const antes = s.slice(0, i).trimEnd();
+    const abreFrase = antes === "" || ".!?".includes(antes.slice(-1));
+    s =
+      s.slice(0, i) +
+      (abreFrase ? MAIUSCULA(texto) : texto) +
+      s.slice(i + marcador.length);
+  }
+}
+
+/** O modelo com os marcadores já resolvidos para um momento. */
+export function renderizar(modelo: string, situacao: SituacaoDoRelogio): string {
+  const jeito = JEITO_DE_DIZER[situacao];
+  return trocarMarcador(
+    trocarMarcador(modelo, "{QUANDO_CEDO}", jeito.cedo),
+    "{QUANDO}",
+    jeito.normal,
+  );
+}
+
+/**
+ * Texto exato de uma frase aprovada, com o tempo certo para o momento.
+ *
+ * `quando` é obrigatório na prática: quem não passar pega o relógio da
+ * máquina, e em teste isso vira bomba-relógio.
+ */
+export function frase(chave: ChaveFrase, quando: Date = new Date()): string {
+  return renderizar(FRASES[chave], situacaoDoRelogio(quando));
 }
 
 /**
  * A mensagem é exatamente uma frase aprovada?
  * Usado pelo validador para liberar textos que, soltos, cairiam numa regra
  * (a frase da burocracia fala de "financiamento", por exemplo).
+ *
+ * Confere contra TODAS as versões de tempo: a mensagem foi escrita num
+ * momento e pode ser conferida em outro.
  */
 export function ehFraseAprovada(texto: string): boolean {
   const t = texto.trim();
-  return Object.values(FRASES).some((f) => f.trim() === t);
+  return Object.values(FRASES).some((f) =>
+    SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s).trim() === t),
+  );
 }

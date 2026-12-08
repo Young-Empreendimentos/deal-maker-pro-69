@@ -22,6 +22,8 @@ import { ehFraseAprovada } from "./frases";
  * Calibrado para a abertura real mais longa das consultoras (~210 caracteres,
  * a apresentação da Andreza) passar; o alvo que o prompt pede é bem menor.
  */
+import { situacaoDoRelogio, type SituacaoDoRelogio } from "./janela";
+
 export const MAX_CHARS = 220;
 /** Alvo que o prompt pede à IA (bem abaixo do limite duro). */
 export const ALVO_CHARS = 120;
@@ -47,6 +49,7 @@ export type MotivoReprova =
   | "emoji_demais"
   | "link"
   | "frases_demais"
+  | "dia_errado"
   | "placeholder";
 
 export interface Reprova {
@@ -187,7 +190,34 @@ function contarFrases(texto: string): number {
  * Validação
  * ------------------------------------------------------------------ */
 
-function validarUma(texto: string, indice: number): Reprova[] {
+/* ------------------------------------------------------------------ *
+ * Palavra de tempo que briga com o relógio
+ *
+ * ✅ Elen (08/12/2026): *"quando for falar de manhã, tem q cuidar, nao
+ * pode falar amanha no escitorio ne, tem q ter o sentido q dia vai ser."*
+ *
+ * As frases fixas já saem certas (o marcador {QUANDO} é calculado). Isto
+ * aqui é para o TEXTO LIVRE da IA, que não tem relógio: às 7h da manhã
+ * "amanhã" é daqui a 25 horas, e num sábado à noite "amanhã" é domingo,
+ * quando não tem ninguém no escritório. ⚙️ em vez de pedir por favor no
+ * prompt — o prompt também pede, mas quem garante é esta trava.
+ * ------------------------------------------------------------------ */
+const PALAVRA_FORA_DE_HORA: Record<SituacaoDoRelogio, string[]> = {
+  // Ela volta do almoço hoje à tarde: nem "amanhã", nem "de manhã".
+  no_almoco: ["amanhã", "amanha", "hoje de manhã", "hoje de manha"],
+  // O escritório abre HOJE, daqui a pouco.
+  hoje_cedo: ["amanhã", "amanha"],
+  // Noite (ou domingo): a manhã de hoje já passou.
+  amanha_cedo: ["hoje de manhã", "hoje de manha", "hoje cedo"],
+  // Sábado à noite: amanhã é domingo, e domingo não abre.
+  na_segunda: ["amanhã", "amanha"],
+};
+
+function validarUma(
+  texto: string,
+  indice: number,
+  situacao: SituacaoDoRelogio,
+): Reprova[] {
   const r: Reprova[] = [];
   const push = (motivo: MotivoReprova, detalhe: string) =>
     r.push({ motivo, detalhe, indice });
@@ -210,6 +240,12 @@ function validarUma(texto: string, indice: number): Reprova[] {
   }
   if (PLACEHOLDER.test(texto)) {
     push("placeholder", "sobrou placeholder do prompt");
+  }
+  const baixo = texto.toLowerCase();
+  for (const palavra of PALAVRA_FORA_DE_HORA[situacao]) {
+    if (baixo.includes(palavra)) {
+      push("dia_errado", `disse "${palavra}" e agora é ${situacao}`);
+    }
   }
   const emojis = contarEmojis(texto);
   if (emojis > MAX_EMOJIS) {
@@ -253,7 +289,11 @@ function validarUma(texto: string, indice: number): Reprova[] {
  * Valida a rajada inteira que o bot quer mandar.
  * `mensagens` é o que a IA produziu, já separado por mensagem.
  */
-export function validar(mensagens: string[]): Resultado {
+export function validar(
+  mensagens: string[],
+  quando: Date = new Date(),
+): Resultado {
+  const situacao = situacaoDoRelogio(quando);
   const norm = mensagens.map(normalizar).filter((m) => m.length > 0);
   const reprovas: Reprova[] = [];
 
@@ -279,7 +319,7 @@ export function validar(mensagens: string[]): Resultado {
       indice: 0,
     });
   }
-  norm.forEach((m, i) => reprovas.push(...validarUma(m, i)));
+  norm.forEach((m, i) => reprovas.push(...validarUma(m, i, situacao)));
 
   return { ok: reprovas.length === 0, mensagens: norm, reprovas };
 }

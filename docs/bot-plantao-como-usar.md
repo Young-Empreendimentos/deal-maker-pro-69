@@ -172,16 +172,62 @@ Depois dos três consertos, a primeira linha de verdade:
 | modo_sombra | `true` |
 | motivo | caixa 12 não está no bot (sem persona cadastrada) |
 
-### ⚠️ Um lead por rodada
+### Todos os leads da rodada, e um de cada vez na hora de falar
 
-Ainda em aberto, e não é bug do dia: o "Escolher lead" entrega até **30**
-leads, mas o "Decidir outbound" roda em *Run Once for All Items* e usa
-`$json`, que é só o **primeiro**. Os outros somem sem aviso.
+✅ Elen (08/12/2026): *"todos"*.
 
-A 15 em 15 minutos isso dá 4 leads por hora, ~56 numa noite — pode até ser
-pouco na prática. Mas é uma escolha que ninguém fez: ou vira pacing de
-propósito e documentado, ou o nó passa a processar todos. Mexer nisso muda
-**quantas pessoas o bot aborda numa tacada só**, então é decisão da Elen.
+Até hoje o bot atendia **um lead por rodada** — e ninguém tinha escolhido
+isso. Eram dois nós lendo `$json` em modo *Run Once for All Items*, que é só
+o **primeiro** item:
+
+- o **"Escolher lead"** (o pior dos dois): o nó HTTP entrega **um item por
+  linha** quando o banco devolve uma lista, então ele via o primeiro lead e
+  os outros sumiam ali, antes de qualquer decisão;
+- o **"Decidir outbound"**, logo depois, pelo mesmo motivo;
+- e o **"Montar registro"**, que por isso gravava uma linha só.
+
+Nada disso dava erro. O fluxo terminava **verde**, com o resto da fila
+descartado em silêncio. É a mesma família dos outros três defeitos do dia.
+
+Agora os três percorrem `$input.all()`. Teto de **20 leads por rodada**,
+que a 15 em 15 minutos dá 80 por hora — é guarda contra fila represada, não
+pacing.
+
+**E aí aparece a outra ponta do problema.** Se o bot decidir falar com 5
+pessoas e sair enviando, saem 5 mensagens no mesmo segundo — exatamente a
+cara de robô que ele existe para não ter. O nó Wait do n8n **dorme uma vez
+só para o lote inteiro** (lê a expressão do primeiro item), então ele não
+resolve isso sozinho.
+
+Por isso o caminho do envio virou uma **fila de um em um**:
+
+```
+Vai enviar? -> Separar mensagens -> Uma mensagem por vez (lote de 1)
+                                      -> Esperar a vez -> Enviar -> volta
+```
+
+O "Separar mensagens" calcula a espera de **cada** mensagem: a primeira de
+cada lead carrega o atraso humano dele (2 a 8 min), as seguintes só a pausa
+de quem digita. Como o laço espera e manda uma de cada vez, os leads saem
+**em fila**, nunca em rajada.
+
+Dois defeitos antigos apareceram ao mexer nisso, os dois no caminho do envio
+— que **nunca tinha rodado de verdade**:
+
+- o "Separar mensagens" jogava fora `telefone` e `instancia`, que são o que
+  monta a URL da Evolution. Ia sair `.../sendText/undefined`;
+- o "Montar registro" era alimentado **depois do envio**, então recebia a
+  resposta da API no lugar da decisão: a linha ia quase toda nula e `enviou`
+  saía sempre `false`. Agora ele sai **direto do nó que decidiu**, uma linha
+  por lead, falando ou calando.
+
+**Sensores** (`npm run bot:check`): fila de 5 em três formatos → 5 itens;
+rodada de 4 leads → 4 decisões e nenhum telefone perdido; "Montar registro"
+com 3 decisões → 3 linhas; o laço existe, é de 1, e o envio volta para ele;
+o log tem uma fonte só e ela não é o envio.
+
+**Provado no ar em 08/12/2026**: 4 leads fixados no fluxo ativo, 4 linhas no
+`crm.bot_plantao_log`, nenhuma com `enviou = true`.
 
 ---
 
@@ -237,6 +283,55 @@ for soltar mais gente.
 
 ---
 
+## Que dia vai ser: o bot não pode prometer um dia que não existe
+
+✅ Elen (08/12/2026): *"quando for falar de manhã, tem q cuidar, nao pode
+falar amanha no escitorio ne, tem q ter o sentido q dia vai ser, se e noite
+ou de manha, se e dia de atendimento e etc, atendimento de segunda a
+sabado."*
+
+O bot fala em momentos bem diferentes — madrugada, manhã antes das 8h,
+almoço, noite e domingo inteiro — e as frases dele prometiam **"amanhã"** em
+todos. Em três desses, "amanhã" é mentira:
+
+| Quando ele fala | "Amanhã" quer dizer | O certo |
+|---|---|---|
+| 0h às 8h (abre hoje às 8h) | daqui a 25 horas | **hoje de manhã** |
+| almoço, 12h-13h30 | daqui a 20 horas | **assim que eu voltar do almoço** |
+| **sábado** depois das 18h | **domingo**, que não abre | **na segunda** |
+| noite comum, e domingo | amanhã mesmo | **amanhã** |
+
+As frases aprovadas passaram a ter um marcador, `{QUANDO}` e `{QUANDO_CEDO}`,
+resolvido pelo relógio em `situacaoDoRelogio()` (`janela.ts`). O texto da
+Elen continua igual — muda só a palavra de tempo, e a maiúscula acompanha
+quando o marcador abre a frase.
+
+```
+"Te explico direitinho {QUANDO}."
+   quinta 20h  -> "Te explico direitinho amanhã."
+   quinta 6h   -> "Te explico direitinho hoje de manhã."
+   sábado 21h  -> "Te explico direitinho na segunda."
+```
+
+Isso é ⚙️ de propósito. A IA erraria o dia da semana uma hora — e o cliente
+marca a cabeça dele pelo que o bot disse.
+
+**Três camadas, não uma:**
+
+1. as frases fixas saem calculadas (nunca escritas à mão);
+2. o prompt da IA passou a dizer **que dia e que hora são**, que o
+   atendimento é de segunda a sábado, e qual expressão usar — e proíbe ela de
+   escrever "amanhã" por conta própria;
+3. e o validador **reprova** (`dia_errado`) a mensagem que a IA escrever
+   dizendo "amanhã" às 6h ou num sábado à noite, ou "hoje de manhã" às 20h.
+   A camada 2 pede; a 3 é a que garante.
+
+Sensor: `quando.test.ts`, 28 testes — o relógio em 11 momentos da semana, as
+frases em cada um deles, a trava do texto livre, e o prompt levando o dia
+certo.
+
+---
+
 ## O ensaio: ver de dia o que ele faria de noite
 
 ✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o horário,
@@ -280,6 +375,31 @@ sombra ligada` e um `enviar = false` em **todo** caso, falando ou calando.
 Hoje o ensaio está ligado **só no fluxo outbound** (o que puxa lead novo do
 funil). O bom dia das 7h45 não entra: ele só tem o que ensaiar depois de uma
 noite de plantão de verdade, e hoje a fila dele está vazia.
+
+
+### O ensaio enxerga TODO MUNDO que tem persona
+
+✅ Elen (08/12/2026): *"essa sombra pode olhar os contato de todo mundo,
+assim teria controle melhor, conseguiria entender melhor."*
+
+Em ensaio o bot decide também **para quem não está no piloto** — Helen,
+Joana, Andreza, Bernardo, Luciane —, monta a mensagem e grava. Assim o log do
+dia mostra a casa inteira, não só o Diego.
+
+A linha do log avisa: começa com **`ENSAIO fora-do-piloto`** em vez de
+`ENSAIO`. Lendo o log dá para saber na hora que aquela pessoa **não está no
+ar** e que aquilo ali nunca sairia.
+
+Isso **não solta ninguém**, e a razão é a ordem das travas: para passar do
+piloto é preciso `ensaio`, e `ensaio` já força `enviar: false`. O invariante
+que vale, e que tem teste exaustivo em todas as combinações de flags,
+consultora e hora, é:
+
+> **`enviar === true` só acontece para quem está em `NO_AR`.**
+
+As três caixas **sem persona** (12 Carolini, 14 Andreice, 16 Tuane) seguem
+caladas mesmo em ensaio, com o motivo no log. Não é trava: é que o bot não
+tem a voz dessas pessoas para imitar, e inventar seria pior do que calar.
 
 ---
 

@@ -15,7 +15,17 @@ afterAll(() => {
   NO_AR.splice(0, NO_AR.length, "diego");
 });
 import { validar } from "./estilo";
-import { FRASES } from "./frases";
+import { FRASES, frase, type ChaveFrase } from "./frases";
+
+/**
+ * A frase aprovada como ela sai NAQUELE momento: o tempo dela é calculado
+ * (Elen, 08/12/2026 — "não pode falar amanhã no escritório").
+ *
+ * Estes testes todos rodam de noite, que é quando o bot fala.
+ */
+const NOITE_DOS_TESTES = "2026-12-03T23:00:00Z"; // quinta, 20h BRT
+const F = (chave: ChaveFrase, agoraISO = NOITE_DOS_TESTES) =>
+  frase(chave, new Date(agoraISO));
 
 describe("classificar a pergunta do cliente", () => {
   // As frases abaixo são de leads reais (crm_atendimento_mensagens, 90 dias).
@@ -79,17 +89,17 @@ describe("o recuo responde o que dá para responder", () => {
 
   it("que dias atendem: responde a janela de visita", () => {
     const d = concluir(ctx("luciane", "Vocês atendem sábado?"), daIA("Vale ressaltar que estou à disposição para ajudar."));
-    expect(d.mensagens[0]).toBe(FRASES.dias_de_visita);
+    expect(d.mensagens[0]).toBe(F("dias_de_visita"));
   });
 
   it("valor: a desculpa do escritório", () => {
     const d = concluir(ctx("diego", "Qual o valor da entrada?"), daIA("Vale ressaltar que estou à disposição para ajudar."));
-    expect(d.mensagens[0]).toBe(FRASES.sem_valor_so_no_escritorio);
+    expect(d.mensagens[0]).toBe(F("sem_valor_so_no_escritorio"));
   });
 
   it("o resto continua indo para amanhã, com o gancho", () => {
     const d = concluir(ctx("diego", "Tem água e luz no terreno?"), daIA("Tem sim — tudo pronto, não hesite em perguntar."));
-    expect(d.mensagens[0]).toBe(FRASES.duvida_tecnica_amanha);
+    expect(d.mensagens[0]).toBe(F("duvida_tecnica_amanha"));
     expect(d.mensagens[0]).toContain("já conhece o empreendimento");
   });
 
@@ -136,7 +146,7 @@ describe("financiamento: o diferencial que a Elen quer reforçar", () => {
   for (const p of comoFunciona) {
     it(`"${p}" -> explica a modalidade, sem IA`, () => {
       const d = perguntar(p);
-      expect(d.mensagens[0]).toBe(FRASES.modalidade_sem_burocracia);
+      expect(d.mensagens[0]).toBe(F("modalidade_sem_burocracia"));
       expect(d.mensagens[0]).toContain("não há burocracia");
       expect(d.mensagens[0]).toContain("comprovação de renda");
     });
@@ -144,7 +154,7 @@ describe("financiamento: o diferencial que a Elen quer reforçar", () => {
 
   it("mas financiamento COM valor continua sendo assunto de escritório", () => {
     const d = perguntar("Qual o valor da parcela do financiamento?");
-    expect(d.mensagens[0]).toBe(FRASES.sem_valor_so_no_escritorio);
+    expect(d.mensagens[0]).toBe(F("sem_valor_so_no_escritorio"));
   });
 
   it("a frase da modalidade nunca sai com número", () => {
@@ -170,12 +180,12 @@ describe("almoço: 12h às 13h30", () => {
   it("avisa que está no almoço e deixa o gancho", () => {
     const d = conversa(MEIO_DIA);
     expect(d.mensagens).toHaveLength(2);
-    expect(d.mensagens[0]).toBe(FRASES.almoco_volto_logo);
-    expect(d.mensagens[1]).toBe(FRASES.modalidade_pergunta);
+    expect(d.mensagens[0]).toBe(F("almoco_volto_logo"));
+    expect(d.mensagens[1]).toBe(F("modalidade_pergunta"));
   });
 
   it("13h20 ainda é almoço", () => {
-    expect(conversa(UMA_E_VINTE).mensagens[0]).toBe(FRASES.almoco_volto_logo);
+    expect(conversa(UMA_E_VINTE).mensagens[0]).toBe(F("almoco_volto_logo"));
   });
 
   it("14h já não é: o bot nem fala", () => {

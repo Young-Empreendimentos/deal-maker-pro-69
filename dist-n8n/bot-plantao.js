@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 09:20:15 (BRT)
+ * Gerado em: 08/12/2026, 10:05:31 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -23,7 +23,118 @@
  * d.atrasoSeg  -> quanto esperar antes de enviar (2 a 8 min)
  * ============================================================ */
 (() => {
+  // src/lib/botPlantao/janela.ts
+  var TZ = "America/Sao_Paulo";
+  function emBRT(quando = /* @__PURE__ */ new Date()) {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      weekday: "short"
+    });
+    const p = Object.fromEntries(
+      fmt.formatToParts(quando).map((x) => [x.type, x.value])
+    );
+    const mapa = {
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+      Sun: 7
+    };
+    return {
+      hora: Number(p.hour) % 24,
+      minuto: Number(p.minute),
+      diaSemana: mapa[p.weekday] ?? 1,
+      data: `${p.year}-${p.month}-${p.day}`
+    };
+  }
+  var ALMOCO_FIM_HORA = 13;
+  var ALMOCO_FIM_MINUTO = 30;
+  function ehAlmoco(quando = /* @__PURE__ */ new Date()) {
+    const { hora, minuto, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return false;
+    if (hora === 12) return true;
+    return hora === ALMOCO_FIM_HORA && minuto < ALMOCO_FIM_MINUTO;
+  }
+  function botPodeFalar(quando = /* @__PURE__ */ new Date()) {
+    const { hora, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return true;
+    if (hora >= 18 || hora < 8) return true;
+    if (ehAlmoco(quando)) return true;
+    return false;
+  }
+  function motivoDaJanela(quando = /* @__PURE__ */ new Date()) {
+    const { hora, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return "domingo, sem expediente";
+    if (hora >= 18 || hora < 8) return "fora do expediente (18h-8h)";
+    if (ehAlmoco(quando)) return "hor\xE1rio de almo\xE7o (12h-13h30)";
+    return "expediente: o consultor atende";
+  }
+  var VISITA_HORA_INICIO = 8;
+  var VISITA_HORA_FIM = 18;
+  function avaliarVisita(quandoVisita) {
+    const { hora, diaSemana } = emBRT(quandoVisita);
+    if (diaSemana === 7) return { tipo: "oferece_outro_dia", motivo: "domingo" };
+    if (hora < VISITA_HORA_INICIO || hora >= VISITA_HORA_FIM) {
+      return { tipo: "encaminha", motivo: "fora_do_horario" };
+    }
+    return { tipo: "confirma" };
+  }
+  function situacaoDoRelogio(quando = /* @__PURE__ */ new Date()) {
+    const { hora, diaSemana } = emBRT(quando);
+    if (diaSemana === 7) return "amanha_cedo";
+    if (ehAlmoco(quando)) return "no_almoco";
+    if (hora < VISITA_HORA_INICIO) return "hoje_cedo";
+    if (diaSemana === 6) return "na_segunda";
+    return "amanha_cedo";
+  }
+  var DIAS_DA_SEMANA = [
+    "segunda-feira",
+    "ter\xE7a-feira",
+    "quarta-feira",
+    "quinta-feira",
+    "sexta-feira",
+    "s\xE1bado",
+    "domingo"
+  ];
+  var ATRASO_MIN_SEG = 120;
+  var ATRASO_MAX_SEG = 480;
+  function atrasoDeRespostaSeg(aleatorio = Math.random) {
+    const faixa = ATRASO_MAX_SEG - ATRASO_MIN_SEG;
+    return Math.round(ATRASO_MIN_SEG + aleatorio() * faixa);
+  }
+  function atrasoEntreMensagensSeg(texto) {
+    const porCaractere = 0.08;
+    return Math.min(25, Math.max(4, Math.round(texto.length * porCaractere)));
+  }
+
   // src/lib/botPlantao/frases.ts
+  var JEITO_DE_DIZER = {
+    // 12h-13h30: ela está almoçando e volta daqui a pouco, hoje mesmo.
+    no_almoco: {
+      normal: "assim que eu voltar do almo\xE7o",
+      cedo: "assim que eu voltar do almo\xE7o"
+    },
+    // 0h-8h: o escritório abre HOJE. Era aqui que o bot dizia "amanhã".
+    hoje_cedo: { normal: "hoje de manh\xE3", cedo: "hoje de manh\xE3" },
+    // Noite comum, e o domingo inteiro: amanhã tem atendimento.
+    amanha_cedo: { normal: "amanh\xE3", cedo: "amanh\xE3 cedo" },
+    // Sábado depois das 18h: amanhã é domingo, e domingo não abre.
+    na_segunda: { normal: "na segunda", cedo: "na segunda de manh\xE3" }
+  };
+  var SITUACOES_DO_RELOGIO = [
+    "no_almoco",
+    "hoje_cedo",
+    "amanha_cedo",
+    "na_segunda"
+  ];
   var FRASES = {
     /* --- Modalidade de financiamento: pode falar, porque não tem número --- */
     /** Gancho de conversa. Pode ser usado sem o cliente ter perguntado. */
@@ -32,7 +143,7 @@
     modalidade_sem_burocracia: "Sobre o nosso financiamento, por ser realizado direto com a empresa, n\xE3o h\xE1 burocracia: voc\xEA n\xE3o precisa passar por an\xE1lise de cr\xE9dito ou comprova\xE7\xE3o de renda.",
     /* --- Saídas padrão --- */
     /** Qualquer pergunta de preço, parcela, desconto ou simulação. */
-    sem_valor_so_no_escritorio: "A simula\xE7\xE3o certinha eu s\xF3 consigo rodar no sistema do escrit\xF3rio. Amanh\xE3 cedo eu te mando algumas propostas, que horas fica bom pra ti?",
+    sem_valor_so_no_escritorio: "A simula\xE7\xE3o certinha eu s\xF3 consigo rodar no sistema do escrit\xF3rio. {QUANDO_CEDO} eu te mando algumas propostas, que horas fica bom pra ti?",
     /**
      * ✅ Elen (03/12/2026): a frase não pode morrer em "te explico amanhã" —
      * tem que devolver uma pergunta: *"poderia incluir, você já conhece o
@@ -42,9 +153,9 @@
      * não pode tratar e volta para o único que interessa de noite — se a pessoa
      * conhece o lugar. De quebra, é a deixa natural para a visita.
      */
-    duvida_tecnica_amanha: "Boa pergunta! Te explico direitinho amanh\xE3. Voc\xEA j\xE1 conhece o empreendimento, sabe onde ficamos?",
-    limite_de_mensagens: "Vou te responder certinho logo cedo, combinado?",
-    visita_fora_do_horario: "Consigo verificar um hor\xE1rio especial pra ti. Deixa eu confirmar com a equipe e te retorno amanh\xE3 cedo pra fechar, pode ser?",
+    duvida_tecnica_amanha: "Boa pergunta! Te explico direitinho {QUANDO}. Voc\xEA j\xE1 conhece o empreendimento, sabe onde ficamos?",
+    limite_de_mensagens: "Vou te responder certinho {QUANDO}, combinado?",
+    visita_fora_do_horario: "Consigo verificar um hor\xE1rio especial pra ti. Deixa eu confirmar com a equipe e te retorno {QUANDO_CEDO} pra fechar, pode ser?",
     visita_domingo: "No domingo n\xE3o temos atendimento. Consigo te receber no s\xE1bado ou na segunda, qual fica melhor?",
     /**
      * ✅ Elen (03/12/2026): *"se perguntar sobre localização, que dias pode
@@ -71,12 +182,33 @@
      */
     bom_dia_retomada: "Daqui a pouco chego no escrit\xF3rio. Quer que eu fa\xE7a uma simula\xE7\xE3o do financiamento pra ti, ou prefere uma proposta \xE0 vista?"
   };
-  function frase(chave) {
-    return FRASES[chave];
+  var MAIUSCULA = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  function trocarMarcador(modelo, marcador, texto) {
+    let s = modelo;
+    for (; ; ) {
+      const i = s.indexOf(marcador);
+      if (i < 0) return s;
+      const antes = s.slice(0, i).trimEnd();
+      const abreFrase = antes === "" || ".!?".includes(antes.slice(-1));
+      s = s.slice(0, i) + (abreFrase ? MAIUSCULA(texto) : texto) + s.slice(i + marcador.length);
+    }
+  }
+  function renderizar(modelo, situacao) {
+    const jeito = JEITO_DE_DIZER[situacao];
+    return trocarMarcador(
+      trocarMarcador(modelo, "{QUANDO_CEDO}", jeito.cedo),
+      "{QUANDO}",
+      jeito.normal
+    );
+  }
+  function frase(chave, quando = /* @__PURE__ */ new Date()) {
+    return renderizar(FRASES[chave], situacaoDoRelogio(quando));
   }
   function ehFraseAprovada(texto) {
     const t = texto.trim();
-    return Object.values(FRASES).some((f) => f.trim() === t);
+    return Object.values(FRASES).some(
+      (f) => SITUACOES_DO_RELOGIO.some((s) => renderizar(f, s).trim() === t)
+    );
   }
 
   // src/lib/botPlantao/estilo.ts
@@ -161,7 +293,17 @@
     const partes = texto.split(/[.!?]+(?=\s|$)|\n+/).map((p) => p.trim()).filter((p) => p.length > 2);
     return Math.max(1, partes.length);
   }
-  function validarUma(texto, indice) {
+  var PALAVRA_FORA_DE_HORA = {
+    // Ela volta do almoço hoje à tarde: nem "amanhã", nem "de manhã".
+    no_almoco: ["amanh\xE3", "amanha", "hoje de manh\xE3", "hoje de manha"],
+    // O escritório abre HOJE, daqui a pouco.
+    hoje_cedo: ["amanh\xE3", "amanha"],
+    // Noite (ou domingo): a manhã de hoje já passou.
+    amanha_cedo: ["hoje de manh\xE3", "hoje de manha", "hoje cedo"],
+    // Sábado à noite: amanhã é domingo, e domingo não abre.
+    na_segunda: ["amanh\xE3", "amanha"]
+  };
+  function validarUma(texto, indice, situacao) {
     const r = [];
     const push = (motivo, detalhe) => r.push({ motivo, detalhe, indice });
     if (!texto || texto.trim().length === 0) {
@@ -182,6 +324,12 @@
     }
     if (PLACEHOLDER.test(texto)) {
       push("placeholder", "sobrou placeholder do prompt");
+    }
+    const baixo = texto.toLowerCase();
+    for (const palavra of PALAVRA_FORA_DE_HORA[situacao]) {
+      if (baixo.includes(palavra)) {
+        push("dia_errado", `disse "${palavra}" e agora \xE9 ${situacao}`);
+      }
     }
     const emojis = contarEmojis(texto);
     if (emojis > MAX_EMOJIS) {
@@ -215,7 +363,8 @@
     }
     return r;
   }
-  function validar(mensagens) {
+  function validar(mensagens, quando = /* @__PURE__ */ new Date()) {
+    const situacao = situacaoDoRelogio(quando);
     const norm = mensagens.map(normalizar).filter((m) => m.length > 0);
     const reprovas = [];
     if (norm.length === 0) {
@@ -240,87 +389,12 @@
         indice: 0
       });
     }
-    norm.forEach((m, i) => reprovas.push(...validarUma(m, i)));
+    norm.forEach((m, i) => reprovas.push(...validarUma(m, i, situacao)));
     return { ok: reprovas.length === 0, mensagens: norm, reprovas };
   }
   function resumirReprovas(reprovas) {
     if (reprovas.length === 0) return "ok";
     return reprovas.map((r) => `#${r.indice} ${r.motivo}: ${r.detalhe}`).join(" | ");
-  }
-
-  // src/lib/botPlantao/janela.ts
-  var TZ = "America/Sao_Paulo";
-  function emBRT(quando = /* @__PURE__ */ new Date()) {
-    const fmt = new Intl.DateTimeFormat("en-CA", {
-      timeZone: TZ,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      weekday: "short"
-    });
-    const p = Object.fromEntries(
-      fmt.formatToParts(quando).map((x) => [x.type, x.value])
-    );
-    const mapa = {
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-      Sun: 7
-    };
-    return {
-      hora: Number(p.hour) % 24,
-      minuto: Number(p.minute),
-      diaSemana: mapa[p.weekday] ?? 1,
-      data: `${p.year}-${p.month}-${p.day}`
-    };
-  }
-  var ALMOCO_FIM_HORA = 13;
-  var ALMOCO_FIM_MINUTO = 30;
-  function ehAlmoco(quando = /* @__PURE__ */ new Date()) {
-    const { hora, minuto, diaSemana } = emBRT(quando);
-    if (diaSemana === 7) return false;
-    if (hora === 12) return true;
-    return hora === ALMOCO_FIM_HORA && minuto < ALMOCO_FIM_MINUTO;
-  }
-  function botPodeFalar(quando = /* @__PURE__ */ new Date()) {
-    const { hora, diaSemana } = emBRT(quando);
-    if (diaSemana === 7) return true;
-    if (hora >= 18 || hora < 8) return true;
-    if (ehAlmoco(quando)) return true;
-    return false;
-  }
-  function motivoDaJanela(quando = /* @__PURE__ */ new Date()) {
-    const { hora, diaSemana } = emBRT(quando);
-    if (diaSemana === 7) return "domingo, sem expediente";
-    if (hora >= 18 || hora < 8) return "fora do expediente (18h-8h)";
-    if (ehAlmoco(quando)) return "hor\xE1rio de almo\xE7o (12h-13h30)";
-    return "expediente: o consultor atende";
-  }
-  var VISITA_HORA_INICIO = 8;
-  var VISITA_HORA_FIM = 18;
-  function avaliarVisita(quandoVisita) {
-    const { hora, diaSemana } = emBRT(quandoVisita);
-    if (diaSemana === 7) return { tipo: "oferece_outro_dia", motivo: "domingo" };
-    if (hora < VISITA_HORA_INICIO || hora >= VISITA_HORA_FIM) {
-      return { tipo: "encaminha", motivo: "fora_do_horario" };
-    }
-    return { tipo: "confirma" };
-  }
-  var ATRASO_MIN_SEG = 120;
-  var ATRASO_MAX_SEG = 480;
-  function atrasoDeRespostaSeg(aleatorio = Math.random) {
-    const faixa = ATRASO_MAX_SEG - ATRASO_MIN_SEG;
-    return Math.round(ATRASO_MIN_SEG + aleatorio() * faixa);
-  }
-  function atrasoEntreMensagensSeg(texto) {
-    const porCaractere = 0.08;
-    return Math.min(25, Math.max(4, Math.round(texto.length * porCaractere)));
   }
 
   // src/lib/botPlantao/abertura.ts
@@ -414,9 +488,21 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
   function promptDeSistema(ctx) {
     const p = ctx.persona;
     const artigo = p.artigo === "a" ? "a consultora" : "o consultor";
+    const agora = ctx.agora ?? /* @__PURE__ */ new Date();
+    const m = emBRT(agora);
+    const jeito = JEITO_DE_DIZER[situacaoDoRelogio(agora)];
+    const dia = DIAS_DA_SEMANA[m.diaSemana - 1];
+    const hhmm = `${String(m.hora).padStart(2, "0")}h${String(m.minuto).padStart(2, "0")}`;
     return `Voc\xEA escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
 
 \xC9 fora do hor\xE1rio de expediente. Seu \xFAnico objetivo \xE9 manter o interesse do cliente e marcar uma visita. Voc\xEA N\xC3O vende, N\xC3O negocia e N\xC3O simula nada.
+
+QUE HORAS S\xC3O (hor\xE1rio de Bras\xEDlia): ${dia}, ${m.data}, ${hhmm}.
+O escrit\xF3rio atende de SEGUNDA A S\xC1BADO, das 8h \xE0s 18h. Domingo n\xE3o abre.
+Quando precisar dizer quando voc\xEA responde, volta ao escrit\xF3rio ou manda
+alguma coisa, escreva exatamente "${jeito.normal}" (ou "${jeito.cedo}" se
+for prometer a primeira hora). NUNCA escreva "amanh\xE3", "hoje" nem nome de
+dia da semana por conta pr\xF3pria: agora mesmo, o certo \xE9 "${jeito.normal}".
 
 COMO ESCREVER (regra mais importante):
 - MUITO curto. Mire em ${ALVO_CHARS} caracteres. Nunca passe de ${MAX_CHARS}.
@@ -439,10 +525,10 @@ O QUE VOC\xCA NUNCA PODE FAZER:
 - Inventar qualquer informa\xE7\xE3o sobre o empreendimento. Se n\xE3o souber, n\xE3o fale.
 
 SE PERGUNTAREM DE VALOR, PARCELA OU SIMULA\xC7\xC3O, responda exatamente:
-"${FRASES.sem_valor_so_no_escritorio}"
+"${frase("sem_valor_so_no_escritorio", agora)}"
 
 SE PERGUNTAREM ALGO T\xC9CNICO que voc\xEA n\xE3o sabe, responda exatamente:
-"${FRASES.duvida_tecnica_amanha}"
+"${frase("duvida_tecnica_amanha", agora)}"
 
 DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
 de lead novo, depois de valor):
@@ -451,7 +537,7 @@ SE PERGUNTAREM ONDE FICA, responda exatamente:
 ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
-"${FRASES.dias_de_visita}"
+"${frase("dias_de_visita", agora)}"
 
 DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
 de lead novo, depois de valor):
@@ -460,21 +546,21 @@ SE PERGUNTAREM ONDE FICA, responda exatamente:
 ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
-"${FRASES.dias_de_visita}"
+"${frase("dias_de_visita", agora)}"
 
 SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
 Use estas frases exatas, sem mudar nenhuma palavra:
-- "${FRASES.modalidade_pergunta}"
-- "${FRASES.modalidade_boleto}"
-- "${FRASES.modalidade_sem_burocracia}"
+- "${frase("modalidade_pergunta", agora)}"
+- "${frase("modalidade_boleto", agora)}"
+- "${frase("modalidade_sem_burocracia", agora)}"
 
 AGENDAMENTO:
 - Visita \xE9 de segunda a s\xE1bado, das 8h \xE0s 18h. Domingo n\xE3o h\xE1 atendimento.
 - Se o cliente aceitar um hor\xE1rio dentro disso, confirme com alegria e seja breve.
 - Se pedir hor\xE1rio fora disso, n\xE3o recuse. Responda exatamente:
-  "${FRASES.visita_fora_do_horario}"
+  "${frase("visita_fora_do_horario", agora)}"
 - Se pedir domingo, responda exatamente:
-  "${FRASES.visita_domingo}"
+  "${frase("visita_domingo", agora)}"
 
 RESPONDA S\xD3 COM JSON, neste formato, sem mais nada:
 {"mensagens":["primeira","segunda opcional"],"visita":null}
@@ -554,12 +640,12 @@ Escreva a pr\xF3xima mensagem.`;
     const quem = dados.nomeCliente ?? "o cliente";
     const extenso = porExtenso(visita.dataISO);
     if (avaliacao.tipo === "oferece_outro_dia") {
-      return { situacao: "domingo", mensagem: frase("visita_domingo") };
+      return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs)) };
     }
     if (avaliacao.tipo === "encaminha") {
       return {
         situacao: "encaminhada",
-        mensagem: frase("visita_fora_do_horario"),
+        mensagem: frase("visita_fora_do_horario", new Date(agoraMs)),
         email: montarEmail({
           ...dados,
           titulo: "Pedido de hor\xE1rio especial",
@@ -721,14 +807,14 @@ Escreva a pr\xF3xima mensagem.`;
     if (!persona) {
       return { etapa: "calar", motivo: `sem persona para "${e.consultora}"` };
     }
-    if (!estaNoAr(e.consultora)) {
+    if (!estaNoAr(e.consultora) && !ensaio) {
       return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
     }
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
     if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
       return {
         etapa: "responder",
-        decisao: montar(e, [frase("limite_de_mensagens")], "frase_fixa")
+        decisao: montar(e, [frase("limite_de_mensagens", agora)], "frase_fixa")
       };
     }
     if (jaEnviadas === 0) {
@@ -752,7 +838,10 @@ Escreva a pr\xF3xima mensagem.`;
       persona,
       nomeCliente: e.nomeCliente,
       historico: e.historico ?? [],
-      jaEnviadas
+      jaEnviadas,
+      // Sem isto a IA escreve "amanhã" às 7h da manhã e num sábado à
+      // noite. Ela não tem relógio: quem dá a hora é o motor.
+      agora
     };
     return {
       etapa: "perguntar_ia",
@@ -769,6 +858,7 @@ Escreva a pr\xF3xima mensagem.`;
   }
   function respostaDireta(e, persona) {
     const pergunta = classificarPergunta(ultimaDoCliente(e));
+    const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     if (pergunta === "localizacao" && persona.ondeFica) {
       const d = montar(e, [persona.ondeFica], "frase_fixa");
       d.motivo = "perguntou onde fica";
@@ -776,27 +866,27 @@ Escreva a pr\xF3xima mensagem.`;
       return d;
     }
     if (pergunta === "dias_de_visita") {
-      const d = montar(e, [frase("dias_de_visita")], "frase_fixa");
+      const d = montar(e, [frase("dias_de_visita", agora)], "frase_fixa");
       d.motivo = "perguntou que dias atendemos";
       d.log = `${d.log} | respondeu os dias, sem IA`;
       return d;
     }
     if (pergunta === "financiamento") {
-      const d = montar(e, [frase("modalidade_sem_burocracia")], "frase_fixa");
+      const d = montar(e, [frase("modalidade_sem_burocracia", agora)], "frase_fixa");
       d.motivo = "perguntou do financiamento";
       d.log = `${d.log} | explicou a modalidade, sem IA`;
       return d;
     }
     if (pergunta === "dinheiro") {
-      const d = montar(e, [frase("sem_valor_so_no_escritorio")], "frase_fixa");
+      const d = montar(e, [frase("sem_valor_so_no_escritorio", agora)], "frase_fixa");
       d.motivo = "perguntou de valor";
       d.log = `${d.log} | desconversou do valor, sem IA`;
       return d;
     }
-    if (ehAlmoco(e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date())) {
+    if (ehAlmoco(agora)) {
       const d = montar(
         e,
-        [frase("almoco_volto_logo"), frase("modalidade_pergunta")],
+        [frase("almoco_volto_logo", agora), frase("modalidade_pergunta", agora)],
         "frase_fixa"
       );
       d.motivo = "almo\xE7o: volta \xE0s 13h30";
@@ -810,7 +900,10 @@ Escreva a pr\xF3xima mensagem.`;
     if (!persona) {
       return calar(e, `sem persona para "${e.consultora}"`);
     }
-    if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
+    if (!estaNoAr(e.consultora) && !ensaiando(e)) {
+      return calar(e, foraDoPiloto(e.consultora));
+    }
+    const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
     if (visita) {
       const r2 = agendar(visita, {
@@ -841,7 +934,7 @@ Escreva a pr\xF3xima mensagem.`;
     if (texto.length === 0) {
       return recuar(e, "a IA n\xE3o produziu texto");
     }
-    const r = validar(texto);
+    const r = validar(texto, agora);
     if (!r.ok) {
       return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
     }
@@ -851,22 +944,23 @@ Escreva a pr\xF3xima mensagem.`;
     const persona = PERSONAS[e.consultora];
     const pergunta = classificarPergunta(ultimaDoCliente(e));
     const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
+    const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     let texto;
     let porque;
     if (pergunta === "localizacao" && persona?.ondeFica) {
       texto = persona.ondeFica;
       porque = "perguntou onde fica";
     } else if (pergunta === "dias_de_visita") {
-      texto = frase("dias_de_visita");
+      texto = frase("dias_de_visita", agora);
       porque = "perguntou que dias atendemos";
     } else if (pergunta === "financiamento") {
-      texto = frase("modalidade_sem_burocracia");
+      texto = frase("modalidade_sem_burocracia", agora);
       porque = "perguntou do financiamento";
     } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
-      texto = frase("sem_valor_so_no_escritorio");
+      texto = frase("sem_valor_so_no_escritorio", agora);
       porque = "assunto de valor";
     } else {
-      texto = frase("duvida_tecnica_amanha");
+      texto = frase("duvida_tecnica_amanha", agora);
       porque = "assunto do consultor";
     }
     const d = montar(e, [texto], "frase_fixa");
@@ -889,6 +983,7 @@ Escreva a pr\xF3xima mensagem.`;
   function montar(e, mensagens, origem) {
     const atrasoSeg = atrasoDeRespostaSeg();
     const sombra = e.modoSombra === true;
+    const foraDoAr = !estaNoAr(e.consultora);
     const ensaio = e.ensaio === true;
     const mudo = sombra || ensaio;
     return {
@@ -898,7 +993,7 @@ Escreva a pr\xF3xima mensagem.`;
       atrasoSeg,
       atrasosEntreSeg: mensagens.slice(0, -1).map(atrasoEntreMensagensSeg),
       origem,
-      log: `${ensaio ? "ENSAIO" : sombra ? "SOMBRA" : "ENVIA"} (${origem}) apos ${Math.round(atrasoSeg / 60)}min: ` + mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> ")
+      log: `${ensaio ? foraDoAr ? "ENSAIO fora-do-piloto" : "ENSAIO" : sombra ? "SOMBRA" : "ENVIA"} (${origem}) apos ${Math.round(atrasoSeg / 60)}min: ` + mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> ")
     };
   }
   function decidirBomDia(e) {

@@ -77,13 +77,13 @@ export function agendar(
   const extenso = porExtenso(visita.dataISO);
 
   if (avaliacao.tipo === "oferece_outro_dia") {
-    return { situacao: "domingo", mensagem: frase("visita_domingo") };
+    return { situacao: "domingo", mensagem: frase("visita_domingo", new Date(agoraMs)) };
   }
 
   if (avaliacao.tipo === "encaminha") {
     return {
       situacao: "encaminhada",
-      mensagem: frase("visita_fora_do_horario"),
+      mensagem: frase("visita_fora_do_horario", new Date(agoraMs)),
       email: montarEmail({
         ...dados,
         titulo: "Pedido de horário especial",

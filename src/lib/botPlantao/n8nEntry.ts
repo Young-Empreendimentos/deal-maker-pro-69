@@ -175,7 +175,15 @@ export function preparar(e: EntradaDoBot): Preparo {
   if (!persona) {
     return { etapa: "calar", motivo: `sem persona para "${e.consultora}"` };
   }
-  if (!estaNoAr(e.consultora)) {
+  // O ensaio enxerga TODO MUNDO que tem persona, nao so quem esta no ar.
+  //
+  // ✅ Elen (08/12/2026): *"essa sombra pode olhar os contato de todo mundo,
+  // assim teria controle melhor, conseguiria entender melhor."*
+  //
+  // Isto NAO solta ninguem: passar daqui fora do piloto exige `ensaio`, e
+  // `ensaio` forca `enviar: false` no montar(). O invariante que vale e
+  // "enviar === true implica estaNoAr(consultora)" — e tem teste exaustivo.
+  if (!estaNoAr(e.consultora) && !ensaio) {
     return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
   }
 
@@ -183,7 +191,7 @@ export function preparar(e: EntradaDoBot): Preparo {
   if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
     return {
       etapa: "responder",
-      decisao: montar(e, [frase("limite_de_mensagens")], "frase_fixa"),
+      decisao: montar(e, [frase("limite_de_mensagens", agora)], "frase_fixa"),
     };
   }
 
@@ -218,6 +226,9 @@ export function preparar(e: EntradaDoBot): Preparo {
     nomeCliente: e.nomeCliente,
     historico: e.historico ?? [],
     jaEnviadas,
+    // Sem isto a IA escreve "amanhã" às 7h da manhã e num sábado à
+    // noite. Ela não tem relógio: quem dá a hora é o motor.
+    agora,
   };
   return {
     etapa: "perguntar_ia",
@@ -250,6 +261,7 @@ function ultimaDoCliente(e: EntradaDoBot): string | undefined {
  */
 function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined {
   const pergunta = classificarPergunta(ultimaDoCliente(e));
+  const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
 
   if (pergunta === "localizacao" && persona.ondeFica) {
     const d = montar(e, [persona.ondeFica], "frase_fixa");
@@ -258,7 +270,7 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
     return d;
   }
   if (pergunta === "dias_de_visita") {
-    const d = montar(e, [frase("dias_de_visita")], "frase_fixa");
+    const d = montar(e, [frase("dias_de_visita", agora)], "frase_fixa");
     d.motivo = "perguntou que dias atendemos";
     d.log = `${d.log} | respondeu os dias, sem IA`;
     return d;
@@ -266,13 +278,13 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
   if (pergunta === "financiamento") {
     // Elen: reforçar que é direto com a incorporadora e sem comprovação de
     // renda. É o diferencial que mais segura o lead, e não tem número nenhum.
-    const d = montar(e, [frase("modalidade_sem_burocracia")], "frase_fixa");
+    const d = montar(e, [frase("modalidade_sem_burocracia", agora)], "frase_fixa");
     d.motivo = "perguntou do financiamento";
     d.log = `${d.log} | explicou a modalidade, sem IA`;
     return d;
   }
   if (pergunta === "dinheiro") {
-    const d = montar(e, [frase("sem_valor_so_no_escritorio")], "frase_fixa");
+    const d = montar(e, [frase("sem_valor_so_no_escritorio", agora)], "frase_fixa");
     d.motivo = "perguntou de valor";
     d.log = `${d.log} | desconversou do valor, sem IA`;
     return d;
@@ -280,10 +292,10 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
 
   // Almoço: a consultora está mesmo almoçando. Avisa e deixa o gancho da
   // modalidade no ar, para a conversa não morrer esperando as 13h30.
-  if (ehAlmoco(e.agoraISO ? new Date(e.agoraISO) : new Date())) {
+  if (ehAlmoco(agora)) {
     const d = montar(
       e,
-      [frase("almoco_volto_logo"), frase("modalidade_pergunta")],
+      [frase("almoco_volto_logo", agora), frase("modalidade_pergunta", agora)],
       "frase_fixa",
     );
     d.motivo = "almoço: volta às 13h30";
@@ -302,7 +314,12 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
   if (!persona) {
     return calar(e, `sem persona para "${e.consultora}"`);
   }
-  if (!estaNoAr(e.consultora)) return calar(e, foraDoPiloto(e.consultora));
+  // Mesma regra do preparar(): em ensaio a sombra enxerga todo mundo que
+  // tem persona, e o montar() continua forçando enviar: false.
+  if (!estaNoAr(e.consultora) && !ensaiando(e)) {
+    return calar(e, foraDoPiloto(e.consultora));
+  }
+  const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
 
   const { mensagens, visita } = lerRespostaDaIA(brutoDaIA);
 
@@ -340,7 +357,7 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
   if (texto.length === 0) {
     return recuar(e, "a IA não produziu texto");
   }
-  const r = validar(texto);
+  const r = validar(texto, agora);
   if (!r.ok) {
     return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
   }
@@ -374,6 +391,7 @@ function recuar(
   const persona = PERSONAS[e.consultora];
   const pergunta: TipoDePergunta = classificarPergunta(ultimaDoCliente(e));
   const barradoPorDinheiro = reprovas.some((r) => r.motivo === "dinheiro");
+  const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
 
   let texto: string;
   let porque: string;
@@ -381,16 +399,16 @@ function recuar(
     texto = persona.ondeFica;
     porque = "perguntou onde fica";
   } else if (pergunta === "dias_de_visita") {
-    texto = frase("dias_de_visita");
+    texto = frase("dias_de_visita", agora);
     porque = "perguntou que dias atendemos";
   } else if (pergunta === "financiamento") {
-    texto = frase("modalidade_sem_burocracia");
+    texto = frase("modalidade_sem_burocracia", agora);
     porque = "perguntou do financiamento";
   } else if (pergunta === "dinheiro" || barradoPorDinheiro) {
-    texto = frase("sem_valor_so_no_escritorio");
+    texto = frase("sem_valor_so_no_escritorio", agora);
     porque = "assunto de valor";
   } else {
-    texto = frase("duvida_tecnica_amanha");
+    texto = frase("duvida_tecnica_amanha", agora);
     porque = "assunto do consultor";
   }
 
@@ -420,6 +438,9 @@ function montar(
 ): Decisao {
   const atrasoSeg = atrasoDeRespostaSeg();
   const sombra = e.modoSombra === true;
+  // Marca no log quem so entrou no ensaio: lendo a linha da para saber que
+  // essa pessoa NAO esta no ar, e que aquilo ali nunca sairia hoje.
+  const foraDoAr = !estaNoAr(e.consultora);
   // Cinto E suspensório: `ensaio` segura o envio mesmo sem a sombra.
   const ensaio = e.ensaio === true;
   const mudo = sombra || ensaio;
@@ -431,7 +452,15 @@ function montar(
     atrasosEntreSeg: mensagens.slice(0, -1).map(atrasoEntreMensagensSeg),
     origem,
     log:
-      `${ensaio ? "ENSAIO" : sombra ? "SOMBRA" : "ENVIA"} (${origem}) ` +
+      `${
+        ensaio
+          ? foraDoAr
+            ? "ENSAIO fora-do-piloto"
+            : "ENSAIO"
+          : sombra
+            ? "SOMBRA"
+            : "ENVIA"
+      } (${origem}) ` +
       `apos ${Math.round(atrasoSeg / 60)}min: ` +
       mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> "),
   };

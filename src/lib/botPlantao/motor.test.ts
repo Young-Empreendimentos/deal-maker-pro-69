@@ -25,6 +25,8 @@ const base = (extra: Partial<EntradaDoBot> = {}): EntradaDoBot => ({
   ...extra,
 });
 
+import { frase } from "./frases";
+
 describe("preparar: quando o bot cala", () => {
   it("cala no expediente", () => {
     const p = preparar(base({ agoraISO: EXPEDIENTE, mensagemDoLead: "oi" }));
@@ -109,7 +111,11 @@ describe("preparar: abertura sem IA", () => {
     expect(p.etapa).toBe("responder");
     if (p.etapa === "responder") {
       expect(p.decisao.origem).toBe("frase_fixa");
-      expect(p.decisao.mensagens[0]).toMatch(/logo cedo/);
+      // De noite, "amanhã". A frase não é mais fixa: o tempo dela é
+      // calculado (Elen, 08/12/2026).
+      expect(p.decisao.mensagens[0]).toBe(
+        frase("limite_de_mensagens", new Date(NOITE)),
+      );
     }
   });
 });

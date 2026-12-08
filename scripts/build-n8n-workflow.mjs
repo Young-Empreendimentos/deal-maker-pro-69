@@ -70,6 +70,22 @@ const seEhVerdade = (nome, expressao, pos) =>
     pos,
   );
 
+/**
+ * Laço de 1 em 1.
+ *
+ * O nó Wait do n8n dorme UMA VEZ para o lote inteiro: ele resolve a
+ * expressão do PRIMEIRO item e põe a execução toda para dormir. Com a
+ * decisão passando a atender todos os leads da rodada (Elen, 08/12/2026:
+ * *"todos"*), sem este laço o resultado seria RAJADA — todas as mensagens
+ * de todos os leads no mesmo segundo, que é exatamente a cara de robô que
+ * o bot inteiro existe para não ter.
+ *
+ * Com ele as mensagens saem EM FILA: espera a da vez, manda, volta.
+ * Saída 0 = "done" (fim do laço, ninguém ligado). Saída 1 = "loop".
+ */
+const umPorVez = (nome, pos) =>
+  no(nome, "n8n-nodes-base.splitInBatches", 3, { batchSize: 1, options: {} }, pos);
+
 // O __cred vira os campos de autenticação do nó + a credencial do n8n.
 // Segredo nenhum passa por aqui: o n8n guarda o valor, o fluxo só aponta.
 const http = (nome, parameters, pos) => {
@@ -236,20 +252,55 @@ try {
 const d = BotPlantao.concluir(ctx.entrada, bruto);
 return [{ json: { ...ctx, ...d, brutoDaIA: bruto } }];`;
 
-const SEPARAR_MENSAGENS = `// Uma mensagem por item, com a pausa de quem digita entre elas.
-const d = $json;
-return (d.mensagens || []).map((texto, i) => ({
-  json: {
-    texto,
-    indice: i,
-    pausaSeg: i === 0 ? 0 : (d.atrasosEntreSeg || [])[i - 1] || 6,
-    conversationId: d.conversationId,
-  },
-}));`;
+const SEPARAR_MENSAGENS = `// Uma mensagem por item, na ordem, com a espera que vem ANTES de cada uma.
+//
+// Percorre TODOS os itens: numa rodada podem vir VARIOS leads.
+// Antes isto lia $json, que no modo 'Run Once for All Items' e so o
+// PRIMEIRO item — os outros sumiam calados.
+//
+// 'esperaSeg' e INCREMENTAL de proposito: quem consome isto e o laco
+// 'Uma mensagem por vez', que espera e envia uma de cada vez. A primeira
+// mensagem de cada lead carrega o atraso humano dele (2-8 min); as
+// seguintes, so a pausa de quem digita. Assim os leads saem EM FILA, e
+// nunca todos no mesmo segundo.
+const saida = [];
+for (const item of $input.all()) {
+  const d = item.json;
+  const msgs = d.mensagens || [];
+  for (let i = 0; i < msgs.length; i++) {
+    saida.push({ json: {
+      texto: msgs[i],
+      indice: i,
+      esperaSeg: i === 0
+        ? Number(d.atrasoSeg) || 0
+        : Number((d.atrasosEntreSeg || [])[i - 1]) || 6,
+      // o no de envio precisa destes tres. Sem eles a URL da Evolution
+      // sai com 'undefined' no lugar da instancia, e o Chatwoot sem a
+      // conversa. Nunca tinha rodado de verdade, entao nunca apareceu.
+      conversationId: d.conversationId || null,
+      telefone: d.telefone,
+      instancia: d.instancia,
+    } });
+  }
+}
+return saida;`;
 
 const ESCOLHER_LEAD = `// Um item por lead da fila. Vem de crm.bot_plantao_leads_novos().
-const leads = Array.isArray($json) ? $json : ($json.leads || [$json]);
-return leads
+//
+// ⚠️ ESTE era o nó que comia os leads. O nó HTTP entrega UM ITEM POR
+// LINHA quando o banco devolve um array; lendo $json ele via só o
+// PRIMEIRO e os outros sumiam, calados, sem log e sem erro.
+//
+// ✅ Elen (08/12/2026): *"todos"*. Agora percorre $input.all() e ainda
+// aguenta a resposta vir embrulhada num item só.
+const linhas = [];
+for (const item of $input.all()) {
+  const j = item.json;
+  if (Array.isArray(j)) linhas.push(...j);
+  else if (j && Array.isArray(j.leads)) linhas.push(...j.leads);
+  else linhas.push(j);
+}
+return linhas
   .filter(l => l && l.telefone && l.inbox_id)
   .slice(0, 20) // teto por rodada, para não disparar em rajada
   .map(l => ({ json: l }));`;
@@ -276,15 +327,22 @@ const MODO_SOMBRA = true;
 const DECIDIR_OUTBOUND = `// Decide se puxa conversa com um lead que nunca escreveu.
 ${BLOCO}
 
-const l = $json;
+// ✅ Elen (08/12/2026): *"todos"*. TODO lead da rodada vira uma decisão.
+// Antes isto lia $json — que no modo 'Run Once for All Items' é só o
+// PRIMEIRO item. Os outros leads da rodada sumiam, calados, sem log.
+const saida = [];
+
+for (const item of $input.all()) {
+const l = item.json;
 const consultora = BotPlantao.PERSONA_POR_INBOX[Number(l.inbox_id)];
 
 if (!consultora) {
-  return [{ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
+  saida.push({ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
                     motivo: 'caixa ' + l.inbox_id + ' não está no bot (sem persona cadastrada)',
                     log: 'CALA: caixa ' + l.inbox_id + ' sem persona',
                     // sem isto a linha do log diria que NÃO estava em sombra
-                    modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } }];
+                    modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } });
+  continue;
 }
 
 const d = BotPlantao.decidirSemIA({
@@ -302,11 +360,27 @@ const d = BotPlantao.decidirSemIA({
 });
 
 const p = BotPlantao.PERSONAS[consultora];
-return [{ json: { ...l, consultora, instancia: p.instancia, ...d,
-                  modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } }];`;
+saida.push({ json: { ...l, consultora, instancia: p.instancia, ...d,
+                  modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } });
+}
+
+return saida;`;
 
 const ESCOLHER_PENDENTE = `// Um item por contato pendente. Vem de crm.bot_plantao_followup_manha().
-const linhas = Array.isArray($json) ? $json : ($json.leads || [$json]);
+//
+// ⚠️ ESTE era o nó que comia os leads. O nó HTTP entrega UM ITEM POR
+// LINHA quando o banco devolve um array; lendo $json ele via só o
+// PRIMEIRO e os outros sumiam, calados, sem log e sem erro.
+//
+// ✅ Elen (08/12/2026): *"todos"*. Agora percorre $input.all() e ainda
+// aguenta a resposta vir embrulhada num item só.
+const linhas = [];
+for (const item of $input.all()) {
+  const j = item.json;
+  if (Array.isArray(j)) linhas.push(...j);
+  else if (j && Array.isArray(j.leads)) linhas.push(...j.leads);
+  else linhas.push(j);
+}
 return linhas
   .filter(l => l && l.telefone && l.consultora)
   .slice(0, 30)
@@ -315,7 +389,11 @@ return linhas
 const DECIDIR_BOM_DIA = `// O bom dia das 7h45 para quem o bot atendeu e nao respondeu.
 ${BLOCO}
 
-const l = $json;
+// Mesma historia do outbound: percorre TODOS os pendentes da rodada.
+const saida = [];
+
+for (const item of $input.all()) {
+const l = item.json;
 const d = BotPlantao.decidirBomDia({
   consultora: l.consultora,
   telefone: l.telefone,
@@ -328,11 +406,20 @@ const d = BotPlantao.decidirBomDia({
 });
 
 const p = BotPlantao.PERSONAS[l.consultora] || {};
-return [{ json: { ...l, instancia: p.instancia, conversationId: l.conversation_id,
-                  ...d, modoSombra: true } }];`;
+saida.push({ json: { ...l, instancia: p.instancia, conversationId: l.conversation_id,
+                  ...d, modoSombra: true } });
+}
+
+return saida;`;
 const GRAVAR = `// Monta a linha do registro (vai para crm.bot_plantao_log).
-const d = $json;
-return [{ json: {
+//
+// UMA linha por decisão, e ele é alimentado DIRETO pelo nó que decidiu —
+// não depois do envio. Depois do envio o item em mãos é a RESPOSTA da API,
+// não a decisão: 'enviou' saía sempre false e o resto nulo. A linha diz o
+// que o bot DECIDIU; quem conta se a mensagem saiu é a própria conversa.
+return $input.all().map(item => {
+const d = item.json;
+return { json: {
   telefone: d.telefone,
   consultora: d.consultora,
   conversation_id: d.conversationId || null,
@@ -344,7 +431,8 @@ return [{ json: {
   atraso_seg: d.atrasoSeg || null,
   visita_iso: d.visitaConfirmadaISO || null,
   modo_sombra: d.modoSombra === true,
-}}];`;
+} };
+});`;
 
 /* ---------------------------------------------------------------- *
  * Montagem
@@ -498,23 +586,14 @@ function montar(comIA) {
   nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [1760, 300]));
   liga(antesDoEnvio, "Vai enviar?");
 
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1980, 200]));
+  nos.push(umPorVez("Uma mensagem por vez", [2200, 200]));
   nos.push(
     no(
-      "Esperar (2-8 min)",
+      "Esperar a vez",
       "n8n-nodes-base.wait",
       1.1,
-      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
-      [1980, 200],
-      { webhookId: idWebhook() },
-    ),
-  );
-  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [2200, 200]));
-  nos.push(
-    no(
-      "Pausa entre mensagens",
-      "n8n-nodes-base.wait",
-      1.1,
-      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      { amount: "={{ $json.esperaSeg }}", unit: "seconds" },
       [2420, 200],
       { webhookId: idWebhook() },
     ),
@@ -542,10 +621,11 @@ function montar(comIA) {
     ),
   );
 
-  liga("Vai enviar?", "Esperar (2-8 min)", 0);
-  liga("Esperar (2-8 min)", "Separar mensagens");
-  liga("Separar mensagens", "Pausa entre mensagens");
-  liga("Pausa entre mensagens", "Enviar pelo Chatwoot");
+  liga("Vai enviar?", "Separar mensagens", 0);
+  liga("Separar mensagens", "Uma mensagem por vez");
+  liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
+  liga("Esperar a vez", "Enviar pelo Chatwoot");
+  liga("Enviar pelo Chatwoot", "Uma mensagem por vez"); // volta para a próxima
 
     // --- aviso de visita para o consultor -------------------------------
   // Sai em paralelo com a mensagem do WhatsApp: o e-mail não precisa
@@ -605,8 +685,10 @@ nos.push(code("Montar registro", GRAVAR, [1980, 420]));
     ),
   );
 
-  liga("Vai enviar?", "Montar registro", 1);
-  liga("Enviar pelo Chatwoot", "Montar registro");
+  // O log sai DIRETO do nó que decidiu, não depois do envio: uma linha por
+  // decisão, com a decisão inteira. Antes o ramo do envio entregava a
+  // resposta da API no lugar da decisão, e a linha ia quase toda nula.
+  liga(antesDoEnvio, "Montar registro");
   liga("Montar registro", "Gravar no log");
   if (comIA) {
     liga("Juntar", "Marcou visita?");
@@ -670,23 +752,14 @@ function montarOutbound() {
   nos.push(code("Escolher lead", ESCOLHER_LEAD, [440, 300]));
   nos.push(code("Decidir outbound", DECIDIR_OUTBOUND, [660, 300]));
   nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [880, 300]));
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1100, 200]));
+  nos.push(umPorVez("Uma mensagem por vez", [1320, 200]));
   nos.push(
     no(
-      "Esperar (2-8 min)",
+      "Esperar a vez",
       "n8n-nodes-base.wait",
       1.1,
-      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
-      [1100, 200],
-      { webhookId: idWebhook() },
-    ),
-  );
-  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
-  nos.push(
-    no(
-      "Pausa entre mensagens",
-      "n8n-nodes-base.wait",
-      1.1,
-      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      { amount: "={{ $json.esperaSeg }}", unit: "seconds" },
       [1540, 200],
       { webhookId: idWebhook() },
     ),
@@ -748,12 +821,14 @@ function montarOutbound() {
   liga("Buscar leads novos", "Escolher lead");
   liga("Escolher lead", "Decidir outbound");
   liga("Decidir outbound", "Vai enviar?");
-  liga("Vai enviar?", "Esperar (2-8 min)", 0);
-  liga("Esperar (2-8 min)", "Separar mensagens");
-  liga("Separar mensagens", "Pausa entre mensagens");
-  liga("Pausa entre mensagens", "Enviar pela Evolution");
-  liga("Vai enviar?", "Montar registro", 1);
-  liga("Enviar pela Evolution", "Montar registro");
+  liga("Vai enviar?", "Separar mensagens", 0);
+  liga("Separar mensagens", "Uma mensagem por vez");
+  liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
+  liga("Esperar a vez", "Enviar pela Evolution");
+  liga("Enviar pela Evolution", "Uma mensagem por vez"); // volta para a próxima
+  // O log sai DIRETO do nó que decidiu: uma linha por lead da rodada,
+  // calando ou falando, sem depender de o envio ter chegado ao fim.
+  liga("Decidir outbound", "Montar registro");
   liga("Montar registro", "Gravar no log");
 
   return {
@@ -812,23 +887,14 @@ function montarFollowUpManha() {
   nos.push(code("Escolher pendente", ESCOLHER_PENDENTE, [440, 300]));
   nos.push(code("Decidir bom dia", DECIDIR_BOM_DIA, [660, 300]));
   nos.push(seEhVerdade("Vai enviar?", "={{ $json.enviar === true }}", [880, 300]));
+  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1100, 200]));
+  nos.push(umPorVez("Uma mensagem por vez", [1320, 200]));
   nos.push(
     no(
-      "Esperar (2-8 min)",
+      "Esperar a vez",
       "n8n-nodes-base.wait",
       1.1,
-      { amount: "={{ $json.atrasoSeg }}", unit: "seconds" },
-      [1100, 200],
-      { webhookId: idWebhook() },
-    ),
-  );
-  nos.push(code("Separar mensagens", SEPARAR_MENSAGENS, [1320, 200]));
-  nos.push(
-    no(
-      "Pausa entre mensagens",
-      "n8n-nodes-base.wait",
-      1.1,
-      { amount: "={{ $json.pausaSeg }}", unit: "seconds" },
+      { amount: "={{ $json.esperaSeg }}", unit: "seconds" },
       [1540, 200],
       { webhookId: idWebhook() },
     ),
@@ -890,12 +956,14 @@ function montarFollowUpManha() {
   liga("Buscar quem nao respondeu", "Escolher pendente");
   liga("Escolher pendente", "Decidir bom dia");
   liga("Decidir bom dia", "Vai enviar?");
-  liga("Vai enviar?", "Esperar (2-8 min)", 0);
-  liga("Esperar (2-8 min)", "Separar mensagens");
-  liga("Separar mensagens", "Pausa entre mensagens");
-  liga("Pausa entre mensagens", "Enviar pela Evolution");
-  liga("Vai enviar?", "Montar registro", 1);
-  liga("Enviar pela Evolution", "Montar registro");
+  liga("Vai enviar?", "Separar mensagens", 0);
+  liga("Separar mensagens", "Uma mensagem por vez");
+  liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
+  liga("Esperar a vez", "Enviar pela Evolution");
+  liga("Enviar pela Evolution", "Uma mensagem por vez"); // volta para a próxima
+  // O log sai DIRETO do nó que decidiu: uma linha por lead da rodada,
+  // calando ou falando, sem depender de o envio ter chegado ao fim.
+  liga("Decidir bom dia", "Montar registro");
   liga("Montar registro", "Gravar no log");
 
   return {

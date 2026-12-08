@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { decidirSemIA, ensaiando } from "./n8nEntry";
+import { PERSONAS, estaNoAr, NO_AR } from "./abertura";
 
 /**
  * O ENSAIO: decidir ignorando o relógio, para dar para ver DE DIA o que o bot
@@ -13,7 +14,9 @@ import { decidirSemIA, ensaiando } from "./n8nEntry";
  * precisa de sensor. O que este arquivo garante:
  *  - em ensaio o bot fala de dia, que é o ponto;
  *  - mas NUNCA envia, em nenhuma combinação de flags;
- *  - e `ensaio` sem `modoSombra` não afrouxa relógio nenhum.
+ *  - e `ensaio` sem `modoSombra` não afrouxa relógio nenhum;
+ *  - em ensaio ele mostra TODO MUNDO que tem persona, não só o piloto
+ *    (Elen, 08/12/2026) — e mesmo assim só quem está no ar pode receber.
  *
  * Se alguém um dia inverter isso, o bot começa a falar no meio do expediente,
  * por cima do consultor. É o pior erro possível deste sistema.
@@ -98,10 +101,59 @@ describe("o ensaio: ver de dia o que ele faria de noite", () => {
     }
   });
 
-  it("o ensaio pula só o relógio — o piloto continua valendo", () => {
+  it("o ensaio mostra TODO MUNDO que tem persona, não só o piloto", () => {
+    // ✅ Elen (08/12/2026): *"essa sombra pode olhar os contato de todo
+    // mundo, assim teria controle melhor, conseguiria entender melhor."*
     const d = decidirSemIA(leadNovo({ ensaio: true, consultora: "helen" }));
+    expect(falou(d)).toBe(true);
+    expect(d.enviar).toBe(false);
+  });
+
+  it("e a linha do log avisa que essa pessoa não está no ar", () => {
+    // Sem isto, lendo o log dá para achar que a Helen já foi solta.
+    const fora = decidirSemIA(leadNovo({ ensaio: true, consultora: "helen" }));
+    expect(fora.log.startsWith("ENSAIO fora-do-piloto")).toBe(true);
+    const dentro = decidirSemIA(leadNovo({ ensaio: true }));
+    expect(dentro.log.startsWith("ENSAIO (")).toBe(true);
+  });
+
+  it("SEM ensaio, quem está fora do piloto continua calado", () => {
+    const d = decidirSemIA(
+      leadNovo({ consultora: "helen", agoraISO: NOITE, minutosDesdeCadastro: 5 }),
+    );
     expect(falou(d)).toBe(false);
     expect(d.motivo).toContain("ainda não está no ar");
+  });
+
+  it("INVARIANTE: só quem está no ar pode receber mensagem", () => {
+    // Esta é a trava que torna seguro o ensaio enxergar todo mundo: para
+    // passar do piloto é preciso `ensaio`, e `ensaio` já força enviar:false.
+    // Se alguém um dia inverter isso, é aqui que estoura — e não no
+    // WhatsApp de um cliente, no nome de uma consultora que não foi solta.
+    let viuEnvio = false;
+    for (const consultora of Object.keys(PERSONAS)) {
+      for (const ensaio of [true, false, undefined]) {
+        for (const modoSombra of [true, false, undefined]) {
+          for (const agoraISO of [EXPEDIENTE, NOITE, MADRUGADA]) {
+            for (const minutosDesdeCadastro of [5, 600]) {
+              const d = decidirSemIA(
+                leadNovo({ consultora, ensaio, modoSombra, agoraISO, minutosDesdeCadastro }),
+              );
+              if (d.enviar !== true) continue;
+              viuEnvio = true;
+              expect(
+                estaNoAr(consultora),
+                `${consultora} ia RECEBER fora do piloto (ensaio=${ensaio} ` +
+                  `sombra=${modoSombra} ${agoraISO} ${minutosDesdeCadastro}min)`,
+              ).toBe(true);
+            }
+          }
+        }
+      }
+    }
+    // Sensor do sensor: se nada enviasse, o laço acima passaria vazio.
+    expect(viuEnvio).toBe(true);
+    expect(NO_AR.length).toBeGreaterThan(0);
   });
 
   it("o ensaio não inventa persona", () => {

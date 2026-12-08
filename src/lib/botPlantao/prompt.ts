@@ -12,7 +12,8 @@
 import type { Persona } from "./abertura";
 import type { VisitaExtraida } from "./agendamento";
 import { ALVO_CHARS, MAX_CHARS, MAX_MENSAGENS } from "./estilo";
-import { FRASES } from "./frases";
+import { frase, JEITO_DE_DIZER } from "./frases";
+import { emBRT, situacaoDoRelogio, DIAS_DA_SEMANA } from "./janela";
 
 export interface ContextoDaConversa {
   persona: Persona;
@@ -23,6 +24,14 @@ export interface ContextoDaConversa {
   jaEnviadas: number;
   /** Observação do motor, ex.: "o cliente pediu horário fora da janela". */
   instrucaoExtra?: string;
+  /**
+   * O instante de referência, em UTC. É daqui que saem o dia da semana e
+   * a hora que vão no prompt — e o jeito certo de dizer "quando".
+   *
+   * ✅ Elen (08/12/2026): *"quando for falar de manhã, tem q cuidar, nao
+   * pode falar amanha no escitorio ne."* Sem isto a IA chuta.
+   */
+  agora?: Date;
 }
 
 /** Exemplos reais, usados como few-shot. */
@@ -40,10 +49,22 @@ const EXEMPLOS_REAIS = [
 export function promptDeSistema(ctx: ContextoDaConversa): string {
   const p = ctx.persona;
   const artigo = p.artigo === "a" ? "a consultora" : "o consultor";
+  const agora = ctx.agora ?? new Date();
+  const m = emBRT(agora);
+  const jeito = JEITO_DE_DIZER[situacaoDoRelogio(agora)];
+  const dia = DIAS_DA_SEMANA[m.diaSemana - 1];
+  const hhmm = `${String(m.hora).padStart(2, "0")}h${String(m.minuto).padStart(2, "0")}`;
 
   return `Você escreve mensagens de WhatsApp fazendo o papel d${p.artigo === "a" ? "a" : "o"} ${p.nome}, ${artigo} do ${p.tipo} ${p.empreendimento}, da Young Empreendimentos.
 
 É fora do horário de expediente. Seu único objetivo é manter o interesse do cliente e marcar uma visita. Você NÃO vende, NÃO negocia e NÃO simula nada.
+
+QUE HORAS SÃO (horário de Brasília): ${dia}, ${m.data}, ${hhmm}.
+O escritório atende de SEGUNDA A SÁBADO, das 8h às 18h. Domingo não abre.
+Quando precisar dizer quando você responde, volta ao escritório ou manda
+alguma coisa, escreva exatamente "${jeito.normal}" (ou "${jeito.cedo}" se
+for prometer a primeira hora). NUNCA escreva "amanhã", "hoje" nem nome de
+dia da semana por conta própria: agora mesmo, o certo é "${jeito.normal}".
 
 COMO ESCREVER (regra mais importante):
 - MUITO curto. Mire em ${ALVO_CHARS} caracteres. Nunca passe de ${MAX_CHARS}.
@@ -66,10 +87,10 @@ O QUE VOCÊ NUNCA PODE FAZER:
 - Inventar qualquer informação sobre o empreendimento. Se não souber, não fale.
 
 SE PERGUNTAREM DE VALOR, PARCELA OU SIMULAÇÃO, responda exatamente:
-"${FRASES.sem_valor_so_no_escritorio}"
+"${frase("sem_valor_so_no_escritorio", agora)}"
 
 SE PERGUNTAREM ALGO TÉCNICO que você não sabe, responda exatamente:
-"${FRASES.duvida_tecnica_amanha}"
+"${frase("duvida_tecnica_amanha", agora)}"
 
 DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
 de lead novo, depois de valor):
@@ -78,7 +99,7 @@ SE PERGUNTAREM ONDE FICA, responda exatamente:
 ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
-"${FRASES.dias_de_visita}"
+"${frase("dias_de_visita", agora)}"
 
 DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
 de lead novo, depois de valor):
@@ -87,21 +108,21 @@ SE PERGUNTAREM ONDE FICA, responda exatamente:
 ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
 
 SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
-"${FRASES.dias_de_visita}"
+"${frase("dias_de_visita", agora)}"
 
 SOBRE FINANCIAMENTO você PODE falar da modalidade, porque não tem número.
 Use estas frases exatas, sem mudar nenhuma palavra:
-- "${FRASES.modalidade_pergunta}"
-- "${FRASES.modalidade_boleto}"
-- "${FRASES.modalidade_sem_burocracia}"
+- "${frase("modalidade_pergunta", agora)}"
+- "${frase("modalidade_boleto", agora)}"
+- "${frase("modalidade_sem_burocracia", agora)}"
 
 AGENDAMENTO:
 - Visita é de segunda a sábado, das 8h às 18h. Domingo não há atendimento.
 - Se o cliente aceitar um horário dentro disso, confirme com alegria e seja breve.
 - Se pedir horário fora disso, não recuse. Responda exatamente:
-  "${FRASES.visita_fora_do_horario}"
+  "${frase("visita_fora_do_horario", agora)}"
 - Se pedir domingo, responda exatamente:
-  "${FRASES.visita_domingo}"
+  "${frase("visita_domingo", agora)}"
 
 RESPONDA SÓ COM JSON, neste formato, sem mais nada:
 {"mensagens":["primeira","segunda opcional"],"visita":null}

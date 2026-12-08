@@ -119,6 +119,58 @@ export function avaliarVisita(quandoVisita: Date): AvaliacaoVisita {
 }
 
 /* ------------------------------------------------------------------ *
+ * QUANDO o escritório volta a atender
+ *
+ * ✅ Elen (08/12/2026): *"quando for falar de manhã, tem q cuidar, nao pode
+ * falar amanha no escitorio ne, tem q ter o sentido q dia vai ser, se e
+ * noite ou de manha, se e dia de atendimento e etc, atendimento de segunda
+ * a sabado."*
+ *
+ * O bot fala em quatro momentos bem diferentes, e "amanhã" só está certo
+ * em um deles:
+ *
+ *   madrugada e manhã (0h-8h) -> o escritório abre HOJE, daqui a pouco
+ *   almoço (12h-13h30)        -> a consultora volta HOJE à tarde
+ *   sábado depois das 18h     -> amanhã é DOMINGO, que não abre
+ *   resto da noite, e domingo -> amanhã mesmo
+ *
+ * Isto é ⚙️ computacional de propósito. Às 7h da manhã "amanhã" é daqui a
+ * 25 horas; num sábado à noite "amanhã" é um dia em que não tem ninguém no
+ * escritório. A IA erraria o dia da semana uma hora — e o cliente marcaria
+ * a cabeça dele pelo que o bot disse.
+ * ------------------------------------------------------------------ */
+
+export type SituacaoDoRelogio =
+  | "no_almoco"
+  | "hoje_cedo"
+  | "amanha_cedo"
+  | "na_segunda";
+
+export function situacaoDoRelogio(quando: Date = new Date()): SituacaoDoRelogio {
+  const { hora, diaSemana } = emBRT(quando);
+  // Domingo: o próximo atendimento é segunda, que é amanhã.
+  if (diaSemana === 7) return "amanha_cedo";
+  // Almoço: ela volta hoje mesmo, em menos de uma hora e meia.
+  if (ehAlmoco(quando)) return "no_almoco";
+  // Antes de abrir: o escritório abre HOJE. É aqui que "amanhã" mente.
+  if (hora < VISITA_HORA_INICIO) return "hoje_cedo";
+  // Sábado à noite: amanhã é domingo, e domingo não tem atendimento.
+  if (diaSemana === 6) return "na_segunda";
+  return "amanha_cedo";
+}
+
+/** Nome do dia em português, para o prompt da IA e para o log. */
+export const DIAS_DA_SEMANA = [
+  "segunda-feira",
+  "terça-feira",
+  "quarta-feira",
+  "quinta-feira",
+  "sexta-feira",
+  "sábado",
+  "domingo",
+];
+
+/* ------------------------------------------------------------------ *
  * Ritmo — o bot não pode responder na hora
  * ------------------------------------------------------------------ */
 

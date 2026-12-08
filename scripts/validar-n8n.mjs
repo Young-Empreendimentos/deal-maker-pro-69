@@ -107,7 +107,7 @@ function objetoDoN8n() {
   return falso;
 }
 
-function rodarCodeNode(jsCode, { json, porNo = {}, env = {}, agora }) {
+function rodarCodeNode(jsCode, { json, itens, porNo = {}, env = {}, agora }) {
   const RelogioReal = Date;
   const Congelado = agora
     ? new Proxy(RelogioReal, {
@@ -124,6 +124,18 @@ function rodarCodeNode(jsCode, { json, porNo = {}, env = {}, agora }) {
     Date: Congelado,
     $json: json,
     $env: env,
+    // O $input e o que entrega a RODADA INTEIRA ao no. Sem ele aqui,
+    // um no que percorre $input.all() passava na conferencia sem nunca
+    // ter visto mais de um item — que e justamente o caso que quebrava.
+    $input: (() => {
+      const entrada = itens ?? [{ json }];
+      return {
+        all: () => entrada,
+        first: () => entrada[0],
+        last: () => entrada[entrada.length - 1],
+        item: entrada[0],
+      };
+    })(),
     $: (nome) => ({
       first: () => ({ json: porNo[nome] ?? {} }),
       all: () => [{ json: porNo[nome] ?? {} }],
@@ -185,6 +197,52 @@ for (const arquivo of ARQUIVOS) {
     const soltos = nomes.filter((n) => !vistos.has(n));
     if (soltos.length) erro(`nó solto, nunca executa: ${soltos.join(", ")}`);
     else ok(`todos os nós são alcançáveis a partir de "${inicio.name}"`);
+  }
+
+  // --- o laço de 1 em 1 no caminho do envio --------------------------
+  // Com a decisão atendendo TODOS os leads da rodada (✅ Elen, 08/12/2026:
+  // *"todos"*), o nó Wait viraria RAJADA: ele dorme UMA vez para o lote
+  // inteiro, lendo a expressão do primeiro item. Quem segura é o
+  // splitInBatches de 1. Se ele sumir, ou se o envio não voltar para ele,
+  // o bot manda tudo no mesmo segundo — a cara de robô que ele existe
+  // para não ter.
+  const noEnvio = wf.nodes.find((n) => n.name.startsWith("Enviar pel"));
+  const laco = wf.nodes.find((n) => n.type === "n8n-nodes-base.splitInBatches");
+  if (!noEnvio) erro("não achei o nó de envio");
+  else if (!laco) erro("caminho do envio sem laço de 1 em 1 — vira rajada");
+  else {
+    (laco.parameters?.batchSize === 1 ? ok : erro)(
+      `laço "${laco.name}": 1 por vez (batchSize ${laco.parameters?.batchSize})`,
+    );
+    const porLoop = ((wf.connections[laco.name]?.main ?? [])[1] ?? []).map((l) => l.node);
+    (porLoop.length === 1 ? ok : erro)(
+      `laço sai pela saída "loop" para: ${porLoop.join(", ") || "NINGUÉM"}`,
+    );
+    const volta = ((wf.connections[noEnvio.name]?.main ?? [])[0] ?? []).map((l) => l.node);
+    (volta.includes(laco.name) ? ok : erro)(
+      `depois de enviar volta para o laço (foi para: ${volta.join(", ") || "ninguém"})`,
+    );
+  }
+
+  // --- o log sai da DECISÃO, nunca do envio --------------------------
+  // Depois do envio o item em mãos é a RESPOSTA da API, não a decisão: a
+  // linha ia quase toda nula e `enviou` sempre false. E duas fontes no
+  // mesmo nó gravam a mesma decisão duas vezes.
+  if (wf.nodes.some((n) => n.name === "Montar registro")) {
+    const fontes = Object.entries(wf.connections)
+      .filter(([, s]) =>
+        (s.main ?? []).some((g) => g.some((l) => l.node === "Montar registro")),
+      )
+      .map(([de]) => de);
+    const peloEnvio = fontes.filter((n) => n.startsWith("Enviar pel"));
+    (peloEnvio.length === 0 ? ok : erro)(
+      peloEnvio.length
+        ? `log alimentado pelo envio (${peloEnvio.join(", ")}) — isso entrega a resposta da API`
+        : `log alimentado pela decisão: ${fontes.join(", ")}`,
+    );
+    (fontes.length === 1 ? ok : erro)(
+      `log tem uma fonte só (são ${fontes.length}) — senão a decisão grava repetido`,
+    );
   }
 
   // Code nodes: sem `mode`, e compilam
@@ -280,6 +338,84 @@ for (const arquivo of ARQUIVOS) {
         ok(`banco devolveu ${nome} -> nó estourou, nada enviado`);
       }
     }
+
+    // ⚠️ E o contrário: a fila inteira tem de passar. O nó HTTP entrega UM
+    // ITEM POR LINHA quando o banco devolve um array — lendo `$json` este nó
+    // via só o PRIMEIRO, e os outros sumiam calados. Era AQUI que os leads
+    // da rodada morriam, um nó antes de qualquer decisão.
+    const fila = [1, 2, 3, 4, 5].map((i) => ({
+      ...LEAD_DA_FILA,
+      ...PENDENTE,
+      telefone: "555399900000" + i,
+    }));
+    for (const [forma, itens] of [
+      ["um item por linha (o jeito do nó HTTP)", fila.map((l) => ({ json: l }))],
+      ["tudo num item só", [{ json: fila }]],
+      ["embrulhado em .leads", [{ json: { leads: fila } }]],
+    ]) {
+      try {
+        const r = rodarCodeNode(escolher.parameters.jsCode, { itens });
+        (r.length === 5 ? ok : erro)(
+          `fila de 5, ${forma} -> ${r.length} itens`,
+        );
+      } catch (e) {
+        erro(`fila de 5, ${forma} -> estourou: ${e.message}`);
+      }
+    }
+  }
+
+  // --- SENSOR: nó que recebe a rodada não pode perder item ----------
+  // ✅ Elen (08/12/2026): *"todos"*. Estes nós rodam em "Run Once for All
+  // Items": quem lê `$json` enxerga só o PRIMEIRO item e os outros somem
+  // calados, sem log e sem erro — fluxo verde. Aqui entram VÁRIOS itens
+  // de propósito, e o que sai tem de bater.
+  const DECISAO = (extra) => ({
+    telefone: "5553999000000", consultora: "diego", acao: "enviar",
+    enviar: false, origem: "abertura", modoSombra: true, atrasoSeg: 300,
+    instancia: "Diego", mensagens: ["oi", "tudo bem?"], atrasosEntreSeg: [7],
+    ...extra,
+  });
+  const registro = codeNodes.find((n) => n.name === "Montar registro");
+  if (registro) {
+    const entra = [1, 2, 3].map((i) => ({ json: DECISAO({ telefone: "555399900000" + i }) }));
+    try {
+      const sai = rodarCodeNode(registro.parameters.jsCode, { itens: entra });
+      (sai.length === 3 ? ok : erro)(`"Montar registro": 3 decisões -> ${sai.length} linhas`);
+      const fones = sai.map((i) => i.json.telefone);
+      (new Set(fones).size === 3 ? ok : erro)(`  uma linha por lead: ${fones.join(", ")}`);
+      (sai.every((i) => i.json.modo_sombra === true) ? ok : erro)(
+        "  todas as linhas marcam a sombra",
+      );
+    } catch (e) {
+      erro(`"Montar registro" estourou com 3 itens: ${e.message}`);
+    }
+  }
+  const separar = codeNodes.find((n) => n.name === "Separar mensagens");
+  if (separar) {
+    const entra = [
+      { json: DECISAO({ telefone: "5553999000001", conversationId: 77 }) },
+      { json: DECISAO({ telefone: "5553999000002", conversationId: 88 }) },
+    ];
+    try {
+      const sai = rodarCodeNode(separar.parameters.jsCode, { itens: entra });
+      (sai.length === 4 ? ok : erro)(`"Separar mensagens": 2 leads x 2 msgs -> ${sai.length} itens`);
+      // O nó de envio monta a URL com estes dois. Sem eles a URL da
+      // Evolution sai com "undefined" no lugar da instância. O caminho do
+      // envio nunca tinha rodado de verdade, então ninguém tinha visto.
+      const faltando = sai.filter((i) => !i.json.telefone || !i.json.instancia);
+      (faltando.length === 0 ? ok : erro)(
+        `  cada mensagem leva telefone e instância (${faltando.length} sem)`,
+      );
+      const esperas = sai.map((i) => i.json.esperaSeg);
+      (esperas.every((s) => typeof s === "number" && s >= 0) ? ok : erro)(
+        `  cada mensagem tem a sua espera: ${esperas.join(", ")}s`,
+      );
+      (esperas[0] > 60 ? ok : erro)(
+        `  a primeira de cada lead carrega o atraso humano (${esperas[0]}s)`,
+      );
+    } catch (e) {
+      erro(`"Separar mensagens" estourou com 2 leads: ${e.message}`);
+    }
   }
 
   // --- fluxo do bom dia das 7h45: confere o seu próprio caminho ---
@@ -371,6 +507,64 @@ for (const arquivo of ARQUIVOS) {
       } catch (e) {
         erro(`${nome} estourou: ${e.message}`);
       }
+    }
+
+    /* --- a rodada cheia: ninguém pode sumir, ninguém pode receber --- */
+    // ✅ Elen (08/12/2026): *"todos"* e *"essa sombra pode olhar os contato
+    // de todo mundo, assim teria controle melhor, conseguiria entender
+    // melhor."* As duas coisas juntas moram aqui.
+    const rodada = [
+      { ...LEAD_DA_FILA, telefone: "5553999000001" },
+      { ...LEAD_DA_FILA, telefone: "5553999000002", minutos_desde_cadastro: 600 },
+      { ...LEAD_DA_FILA, telefone: "5553999000003", inbox_id: 12 }, // sem persona
+      { ...LEAD_DA_FILA, telefone: "5553999000004", inbox_id: 3 }, // Helen: fora do piloto
+    ];
+    try {
+      const sai = rodarCodeNode(decidirOut.parameters.jsCode, {
+        itens: rodada.map((json) => ({ json })),
+        agora: NOITE,
+      });
+      (sai.length === rodada.length ? ok : erro)(
+        `rodada com ${rodada.length} leads -> ${sai.length} decisões`,
+      );
+      const fones = sai.map((i) => i.json.telefone);
+      (rodada.every((l) => fones.includes(l.telefone)) ? ok : erro)(
+        `  nenhum lead some pelo caminho (${fones.join(", ")})`,
+      );
+      (sai.every((i) => i.json.modoSombra === true) ? ok : erro)(
+        "  toda decisão da rodada marca a sombra",
+      );
+      const iaEnviar = sai.filter((i) => i.json.enviar === true);
+      if (ENSAIO_LIGADO) {
+        (iaEnviar.length === 0 ? ok : erro)(
+          `  em ensaio nada sai da rodada (${iaEnviar.length} iam sair!)`,
+        );
+      }
+      // A TRAVA que torna seguro a sombra enxergar todo mundo: para sair de
+      // verdade é preciso estar no ar. A Helen não está.
+      const NO_AR = ["diego"];
+      const foraDoAr = iaEnviar.filter((i) => !NO_AR.includes(i.json.consultora));
+      (foraDoAr.length === 0 ? ok : erro)(
+        foraDoAr.length
+          ? `  ia MANDAR no nome de quem não está no ar: ${foraDoAr.map((i) => i.json.consultora).join(", ")}`
+          : "  só quem está no ar pode receber",
+      );
+      const helen = sai.find((i) => Number(i.json.inbox_id) === 3)?.json;
+      const semPersona = sai.find((i) => Number(i.json.inbox_id) === 12)?.json;
+      if (ENSAIO_LIGADO) {
+        ((helen?.mensagens?.length ?? 0) > 0 ? ok : erro)(
+          `  a sombra mostra quem está fora do piloto (helen: ${helen?.motivo || "montou a mensagem"})`,
+        );
+        (String(helen?.log || "").startsWith("ENSAIO fora-do-piloto") ? ok : erro)(
+          `  e o log avisa que ela não está no ar: "${String(helen?.log || "").slice(0, 30)}"`,
+        );
+      }
+      // Caixa sem persona continua calada: o bot não tem voz para imitar.
+      ((semPersona?.mensagens?.length ?? 0) === 0 ? ok : erro)(
+        `  caixa sem persona segue calada [${semPersona?.motivo || ""}]`,
+      );
+    } catch (e) {
+      erro(`rodada com vários leads estourou: ${e.message}`);
     }
     console.log(falhas === 0 ? "" : "");
     continue;

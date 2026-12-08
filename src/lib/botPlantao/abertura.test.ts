@@ -14,7 +14,23 @@ import {
   PERSONA_POR_INBOX,
 } from "./abertura";
 import { validar, resumirReprovas, MAX_CHARS } from "./estilo";
-import { FRASES, FRASES_DE_MODALIDADE, frase, ehFraseAprovada } from "./frases";
+import {
+  FRASES,
+  FRASES_DE_MODALIDADE,
+  frase,
+  ehFraseAprovada,
+  renderizar,
+  SITUACOES_DO_RELOGIO,
+} from "./frases";
+import type { SituacaoDoRelogio } from "./janela";
+
+/** Um instante real para cada situação do relógio, em BRT. */
+const QUANDO_DA_SITUACAO: Record<SituacaoDoRelogio, string> = {
+  no_almoco: "2026-12-03T15:30:00Z", // quinta, 12h30
+  hoje_cedo: "2026-12-03T09:00:00Z", // quinta, 6h
+  amanha_cedo: "2026-12-03T23:00:00Z", // quinta, 20h
+  na_segunda: "2026-12-05T23:00:00Z", // sábado, 20h
+};
 
 const utc = (iso: string) => new Date(iso);
 
@@ -225,10 +241,28 @@ https://fb.me/baJzvQa2V`;
 });
 
 describe("frases aprovadas de financiamento", () => {
-  it("todas passam no validador", () => {
-    for (const [chave, texto] of Object.entries(FRASES)) {
-      const r = validar([texto]);
-      expect(`${chave}: ${resumirReprovas(r.reprovas)}`).toBe(`${chave}: ok`);
+  it("todas passam no validador, em TODA hora em que o bot fala", () => {
+    // As frases guardam marcadores ({QUANDO}). O que vai para o cliente é o
+    // texto já resolvido — e é ele que tem de passar, inclusive na trava de
+    // dia errado que existe desde 08/12/2026.
+    for (const situacao of SITUACOES_DO_RELOGIO) {
+      const quando = new Date(QUANDO_DA_SITUACAO[situacao]);
+      for (const [chave, modelo] of Object.entries(FRASES)) {
+        const texto = renderizar(modelo, situacao);
+        const r = validar([texto], quando);
+        expect(`${situacao}/${chave}: ${resumirReprovas(r.reprovas)}`).toBe(
+          `${situacao}/${chave}: ok`,
+        );
+      }
+    }
+  });
+
+  it("nenhum marcador sobra no texto que vai para o cliente", () => {
+    for (const situacao of SITUACOES_DO_RELOGIO) {
+      for (const [chave, modelo] of Object.entries(FRASES)) {
+        const texto = renderizar(modelo, situacao);
+        expect(`${chave}: ${texto}`).not.toContain("{QUANDO");
+      }
     }
   });
 
