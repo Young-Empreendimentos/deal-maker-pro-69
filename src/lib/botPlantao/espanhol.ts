@@ -43,7 +43,10 @@ export const FRASES_ES: Record<ChaveFrase, string> = {
   modalidade_boleto: "Una financiación que se paga mediante boleto bancario",
 
   modalidade_sem_burocracia:
-    "Sobre nuestra financiación: como es directa con la empresa, no hay burocracia — no necesitas pasar por análisis de crédito ni comprobar ingresos.",
+    // Sem travessão, igual a gêmea em português: travessão aparece em 0,3% das
+    // 20.633 mensagens reais das consultoras, e é justamente o rastro de IA que
+    // `estilo.ts` barra. A tradução tinha trazido um — a sonda pegou.
+    "Sobre nuestra financiación, por ser directa con la empresa, no hay burocracia: no necesitas pasar por análisis de crédito ni comprobación de ingresos.",
 
   sem_valor_so_no_escritorio:
     "La simulación exacta solo la puedo hacer en el sistema de la oficina. {QUANDO_CEDO} te mando algunas propuestas, ¿a qué hora te queda bien?",
@@ -155,3 +158,38 @@ export const PALAVRA_DE_DIA_ES: Record<SituacaoDoRelogio, string[]> = {
   // Sábado à noite: amanhã é domingo, e domingo não abre.
   na_segunda: ["mañana"],
 };
+
+/**
+ * ⛔ O QUE AINDA IMPEDE DE LIGAR ISTO — medido, não suposto (08/12/2026).
+ *
+ * A trava de conteúdo de `estilo.ts` é CEGA para espanhol. Doze frases que o
+ * bot nunca pode dizer, escritas em espanhol, passaram todas por `validar()`:
+ *
+ *   "El precio del terreno es muy bueno"        passou
+ *   "La cuota mensual queda baja"               passou
+ *   "Te puedo hacer una simulación ahora"       passou
+ *   "Tenemos un descuento especial para ti"     passou
+ *   "Te reservo el terreno hasta mañana"        passou
+ *   "El plazo de la obra es corto"              passou
+ *   "No dudes en preguntarme lo que quieras"    passou
+ *
+ * Em português cada uma dessas bate numa lista (`DINHEIRO`,
+ * `ASSUNTO_PROIBIDO`, `FRASE_DE_IA`). Em espanhol nenhuma bate, porque as
+ * listas são de palavras portuguesas: "precio"≠"preço", "descuento"≠"desconto",
+ * "simulación" não casa com `/\bsimula(r|ç|cao|ção)/`, e `reserv(a|ar|ado|amos)`
+ * não pega "reservo".
+ *
+ * É o mesmo defeito de sempre: **falha calada com o fluxo terminando verde**.
+ * Pôr o bot para falar espanhol sem traduzir estas listas não é traduzir o
+ * bot — é tirar a rede de baixo dele só para o uruguaio.
+ *
+ * Então, para ligar, falta:
+ *   1. traduzir `DINHEIRO`, `ASSUNTO_PROIBIDO` e `FRASE_DE_IA` em `estilo.ts`;
+ *   2. `PALAVRA_FORA_DE_HORA` usar `PALAVRA_DE_DIA_ES` quando for espanhol;
+ *   3. `ehFraseAprovada()` reconhecer também `FRASES_ES`;
+ *   4. passar o idioma por `frase()` e pelo prompt da IA (20 pontos de chamada);
+ *   5. ✋ a Elen aprovar os textos — eles vão para o cliente no nome do Diego.
+ *
+ * Enquanto não estiver tudo isso feito, `idioma.ts` cala e o consultor assume.
+ * Esse é o estado seguro, e é o que está no ar.
+ */
