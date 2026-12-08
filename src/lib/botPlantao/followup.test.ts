@@ -151,7 +151,9 @@ describe("decidirBomDia (o que o n8n chama)", () => {
     expect(d.acao).toBe("enviar");
     expect(d.origem).toBe("bom_dia");
     expect(d.mensagens).toHaveLength(2);
-    expect(d.atrasoSeg).toBeGreaterThanOrEqual(120);
+    // O bom dia usa o ritmo de RESPOSTA: e mensagem dentro de uma conversa
+    // que ja existe, nao uma primeira abordagem.
+    expect(d.atrasoSeg).toBeGreaterThanOrEqual(60);
   });
 
   it("modo sombra decide mas não envia", () => {

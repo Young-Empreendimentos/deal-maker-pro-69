@@ -106,7 +106,9 @@ describe("ritmo de resposta", () => {
   it("nunca responde na hora", () => {
     expect(atrasoDeRespostaSeg(() => 0)).toBe(ATRASO_MIN_SEG);
     expect(atrasoDeRespostaSeg(() => 1)).toBe(ATRASO_MAX_SEG);
-    expect(atrasoDeRespostaSeg(() => 0)).toBeGreaterThanOrEqual(120);
+    // 1 min e o piso novo (Elen, 08/12/2026). Responder em 2 segundos e o
+    // jeito mais rapido de a pessoa perceber que e robo.
+    expect(atrasoDeRespostaSeg(() => 0)).toBeGreaterThanOrEqual(60);
   });
 
   it("fica dentro da faixa sorteada", () => {

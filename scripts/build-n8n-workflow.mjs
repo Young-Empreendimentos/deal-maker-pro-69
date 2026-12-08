@@ -362,6 +362,18 @@ return linhas
 const DECIDIR_OUTBOUND = `// Decide se puxa conversa com um lead que nunca escreveu.
 ${BLOCO}
 
+// ⚠️ NAO QUEIMAR O LEAD — a trava mais importante deste no.
+//
+// A fila (crm.bot_plantao_leads_novos) exclui todo telefone que ja tenha
+// linha em bot_plantao_log. Se o bot decidisse "calar: expediente" as 10h
+// da manha, gravaria a linha e aquele lead NUNCA mais apareceria — nem a
+// noite, que e exatamente a hora dele. Com a rodada de 1 em 1 minuto isso
+// queimaria o funil inteiro em silencio, com o fluxo verde.
+//
+// Fora da janela do bot, a rodada simplesmente nao decide nada.
+// No ensaio continua rodando de dia: e para isso que o ensaio existe.
+if (!${ENSAIO} && !BotPlantao.botPodeFalar(new Date())) return [];
+
 // ✅ Elen (08/12/2026): *"todos"*. TODO lead da rodada vira uma decisão.
 // Antes isto lia $json — que no modo 'Run Once for All Items' é só o
 // PRIMEIRO item. Os outros leads da rodada sumiam, calados, sem log.
@@ -760,10 +772,14 @@ function montarOutbound() {
 
   nos.push(
     no(
-      "A cada 15 min",
+      "A cada 1 min",
       "n8n-nodes-base.scheduleTrigger",
       1.2,
-      { rule: { interval: [{ field: "minutes", minutesInterval: 15 }] } },
+      // ✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve
+      // chamar na hr"*. Com rodada de 15 min o lead esperava, em media, 7 min
+      // so para ser VISTO. De 1 em 1 minuto ele e visto quase na hora.
+      // Custo: a consulta leva 80 ms e so roda dentro da janela do bot.
+      { rule: { interval: [{ field: "minutes", minutesInterval: 1 }] } },
       [0, 300],
     ),
   );
@@ -857,7 +873,7 @@ function montarOutbound() {
     ),
   );
 
-  liga("A cada 15 min", "Buscar leads novos");
+  liga("A cada 1 min", "Buscar leads novos");
   liga("Buscar leads novos", "Escolher lead");
   liga("Escolher lead", "Decidir outbound");
   liga("Decidir outbound", "Vai enviar?");

@@ -31,6 +31,7 @@ import {
   ehAlmoco,
   avaliarVisita,
   atrasoDeRespostaSeg,
+  atrasoDeChamadaSeg,
   atrasoEntreMensagensSeg,
   emBRT,
   ehAlmoco,
@@ -436,7 +437,20 @@ function montar(
   mensagens: string[],
   origem: Decisao["origem"],
 ): Decisao {
-  const atrasoSeg = atrasoDeRespostaSeg();
+  // ✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve
+  // chamar na hr, so para responder que pode leva um dois minutos, para nao
+  // verem q e ia."*
+  //
+  // São dois ritmos, por motivos OPOSTOS:
+  //  - PUXAR conversa (nada escrito pelo lead): na hora. Quem preencheu o
+  //    formulário está com o celular na mão, e não existe "rápido demais" —
+  //    ninguém escreveu, então não há com o que comparar.
+  //  - RESPONDER quem escreveu: 1 a 2 min, senão a pessoa percebe o robô.
+  //
+  // O "bom dia" das 7h45 cai no ritmo de resposta de propósito: é mensagem
+  // dentro de uma conversa que já existe, não uma primeira abordagem.
+  const puxandoConversa = origem === "abertura" && !e.mensagemDoLead;
+  const atrasoSeg = puxandoConversa ? atrasoDeChamadaSeg() : atrasoDeRespostaSeg();
   const sombra = e.modoSombra === true;
   // Marca no log quem so entrou no ensaio: lendo a linha da para saber que
   // essa pessoa NAO esta no ar, e que aquilo ali nunca sairia hoje.
@@ -539,6 +553,7 @@ export const BotPlantao = {
   INTERVALO_MIN_MINUTOS,
   MINUTOS_AINDA_QUENTE,
   atrasoDeRespostaSeg,
+  atrasoDeChamadaSeg,
   emBRT,
   frase,
   ehFraseAprovada,

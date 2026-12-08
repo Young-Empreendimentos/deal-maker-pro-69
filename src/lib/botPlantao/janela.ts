@@ -171,12 +171,41 @@ export const DIAS_DA_SEMANA = [
 ];
 
 /* ------------------------------------------------------------------ *
- * Ritmo — o bot não pode responder na hora
+ * Ritmo — são DOIS, e por motivos opostos
+ *
+ * Responder quem escreveu: devagar o bastante para não entregar o robô.
+ * Puxar conversa com quem acabou de se cadastrar: na hora, ou perde o lead.
  * ------------------------------------------------------------------ */
 
-/** Média real das consultoras: 570 s (9,5 min). Ficamos um pouco abaixo. */
-export const ATRASO_MIN_SEG = 120; // 2 min
-export const ATRASO_MAX_SEG = 480; // 8 min
+/**
+ * RESPONDER quem escreveu: 1 a 2 minutos.
+ *
+ * ✅ Elen (08/12/2026): *"so para responder que pode leva um dois minutos,
+ * para nao verem q e ia."*
+ *
+ * Antes eram 2 a 8 min, calcados na média real das consultoras (570 s). Ela
+ * preferiu mais rápido: o risco que importa é o lead esfriar, e 1-2 min já
+ * é tempo de gente. Responder em 2 segundos, esse sim, entrega o robô.
+ */
+export const ATRASO_MIN_SEG = 60; // 1 min
+export const ATRASO_MAX_SEG = 120; // 2 min
+
+/**
+ * PUXAR conversa com lead que acabou de entrar no funil: na hora.
+ *
+ * ✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve chamar
+ * na hr."*
+ *
+ * Aqui não existe o risco de "respondeu rápido demais": ninguém escreveu
+ * para o bot, então não há com o que comparar. O risco é o oposto — quem
+ * preencheu o formulário está com o celular na mão AGORA.
+ *
+ * Não é zero cravado por dois motivos práticos: um nó de espera com 0 não
+ * tem comportamento garantido, e numa rodada com vários leads o sorteio
+ * evita que todos saiam no mesmo segundo.
+ */
+export const ATRASO_CHAMADA_MIN_SEG = 5;
+export const ATRASO_CHAMADA_MAX_SEG = 20;
 
 /**
  * Sorteia quanto tempo esperar antes de enviar.
@@ -186,6 +215,15 @@ export const ATRASO_MAX_SEG = 480; // 8 min
 export function atrasoDeRespostaSeg(aleatorio: () => number = Math.random): number {
   const faixa = ATRASO_MAX_SEG - ATRASO_MIN_SEG;
   return Math.round(ATRASO_MIN_SEG + aleatorio() * faixa);
+}
+
+/**
+ * Sorteia a espera de quando o BOT puxa conversa (lead novo no funil).
+ * É a mesma mecânica, outra faixa — ver ATRASO_CHAMADA_MIN_SEG.
+ */
+export function atrasoDeChamadaSeg(aleatorio: () => number = Math.random): number {
+  const faixa = ATRASO_CHAMADA_MAX_SEG - ATRASO_CHAMADA_MIN_SEG;
+  return Math.round(ATRASO_CHAMADA_MIN_SEG + aleatorio() * faixa);
 }
 
 /**

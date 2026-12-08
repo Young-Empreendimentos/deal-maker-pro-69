@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 10:52:57 (BRT)
+ * Gerado em: 08/12/2026, 13:58:03 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -104,11 +104,17 @@
     "s\xE1bado",
     "domingo"
   ];
-  var ATRASO_MIN_SEG = 120;
-  var ATRASO_MAX_SEG = 480;
+  var ATRASO_MIN_SEG = 60;
+  var ATRASO_MAX_SEG = 120;
+  var ATRASO_CHAMADA_MIN_SEG = 5;
+  var ATRASO_CHAMADA_MAX_SEG = 20;
   function atrasoDeRespostaSeg(aleatorio = Math.random) {
     const faixa = ATRASO_MAX_SEG - ATRASO_MIN_SEG;
     return Math.round(ATRASO_MIN_SEG + aleatorio() * faixa);
+  }
+  function atrasoDeChamadaSeg(aleatorio = Math.random) {
+    const faixa = ATRASO_CHAMADA_MAX_SEG - ATRASO_CHAMADA_MIN_SEG;
+    return Math.round(ATRASO_CHAMADA_MIN_SEG + aleatorio() * faixa);
   }
   function atrasoEntreMensagensSeg(texto) {
     const porCaractere = 0.08;
@@ -981,7 +987,8 @@ Escreva a pr\xF3xima mensagem.`;
     };
   }
   function montar(e, mensagens, origem) {
-    const atrasoSeg = atrasoDeRespostaSeg();
+    const puxandoConversa = origem === "abertura" && !e.mensagemDoLead;
+    const atrasoSeg = puxandoConversa ? atrasoDeChamadaSeg() : atrasoDeRespostaSeg();
     const sombra = e.modoSombra === true;
     const foraDoAr = !estaNoAr(e.consultora);
     const ensaio = e.ensaio === true;
@@ -1037,6 +1044,7 @@ Escreva a pr\xF3xima mensagem.`;
     INTERVALO_MIN_MINUTOS,
     MINUTOS_AINDA_QUENTE,
     atrasoDeRespostaSeg,
+    atrasoDeChamadaSeg,
     emBRT,
     frase,
     ehFraseAprovada,

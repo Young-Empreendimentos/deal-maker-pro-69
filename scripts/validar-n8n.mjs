@@ -455,6 +455,95 @@ for (const arquivo of ARQUIVOS) {
   const decidirOut = codeNodes.find((n) => n.name === "Decidir outbound");
   if (decidirOut) {
     /* ------------------------------------------------------------------ *
+     * ⚠️ NÃO QUEIMAR O LEAD.
+     *
+     * A fila (crm.bot_plantao_leads_novos) tira da frente todo telefone que
+     * o bot já atendeu. Se o fluxo DECIDISSE de dia — "calar: expediente" —
+     * gravaria a linha e o lead sumiria da fila da NOITE, que é a hora dele.
+     * Com a rodada de 1 em 1 minuto isso esvaziaria o funil em silêncio,
+     * com o n8n todo verde.
+     *
+     * ✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve
+     * chamar na hr"* — foi essa mudança que tornou o buraco mortal.
+     * ------------------------------------------------------------------ */
+    {
+      const DIA = "2026-12-03T12:00:00Z"; // quinta, 9h BRT: expediente
+      const js = decidirOut.parameters.jsCode;
+      const temTrava = js.includes("BotPlantao.botPodeFalar(new Date())");
+      (temTrava ? ok : erro)("outbound tem a trava de janela antes de decidir");
+
+      // A trava vive atrás do ENSAIO, que hoje está ligado. Para conferir o
+      // comportamento REAL de amanhã, desliga o ensaio só nesta cópia.
+      const semEnsaio = js.replace(
+        "if (!true && !BotPlantao.botPodeFalar",
+        "if (!false && !BotPlantao.botPodeFalar",
+      );
+      const fila = [
+        { json: { telefone: "5553997030304", inbox_id: 11, nome_cliente: "Ana", minutos_desde_cadastro: 3 } },
+        { json: { telefone: "5553997030305", inbox_id: 11, nome_cliente: "Bia", minutos_desde_cadastro: 9 } },
+      ];
+      try {
+        const deDia = rodarCodeNode(semEnsaio, { itens: fila, json: fila[0].json, agora: DIA });
+        (deDia.length === 0 ? ok : erro)(
+          `no expediente, sem ensaio, a rodada não decide nada -> ${deDia.length} decisões`,
+        );
+      } catch (e) {
+        erro(`trava de janela estourou: ${e.message}`);
+      }
+      try {
+        const deNoite = rodarCodeNode(semEnsaio, { itens: fila, json: fila[0].json, agora: NOITE });
+        (deNoite.length === fila.length ? ok : erro)(
+          `de noite a rodada decide os ${fila.length} leads -> ${deNoite.length}`,
+        );
+      } catch (e) {
+        erro(`rodada da noite estourou: ${e.message}`);
+      }
+      // E com o ensaio ligado ela continua rodando de dia: é para isso que ele existe.
+      try {
+        const ensaioDeDia = rodarCodeNode(js, { itens: fila, json: fila[0].json, agora: DIA });
+        const esperado = js.includes("if (!true &&") ? fila.length : 0;
+        (ensaioDeDia.length === esperado ? ok : erro)(
+          `com ensaio, de dia, a sombra continua decidindo -> ${ensaioDeDia.length}`,
+        );
+      } catch (e) {
+        erro(`ensaio de dia estourou: ${e.message}`);
+      }
+    }
+
+    /* ------------------------------------------------------------------ *
+     * OS DOIS RITMOS, no código que vai mesmo rodar no n8n.
+     *
+     * ✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve
+     * chamar na hr, so para responder que pode leva um dois minutos, para
+     * nao verem q e ia."*
+     *
+     * O teste unitário já cobre isso na fonte. Aqui é no BLOCO GERADO, que
+     * é outra coisa: se um dia o build embutir uma versão velha do motor,
+     * é aqui que aparece.
+     * ------------------------------------------------------------------ */
+    {
+      const fila = [{ json: { telefone: "5553997030304", inbox_id: 11,
+                              nome_cliente: "Ana", minutos_desde_cadastro: 3 } }];
+      try {
+        const d = rodarCodeNode(decidirOut.parameters.jsCode,
+          { itens: fila, json: fila[0].json, agora: NOITE })[0].json;
+        const rapido = d.atrasoSeg > 0 && d.atrasoSeg <= 20;
+        (rapido ? ok : erro)(
+          `chamar lead novo sai na hora (${d.atrasoSeg}s, tem que ser 1-20)`,
+        );
+      } catch (e) {
+        erro(`ritmo da chamada estourou: ${e.message}`);
+      }
+    }
+
+    /* A rodada tem que ser de 1 minuto: é o que faz "chamar na hora" existir. */
+    {
+      const gatilho = wf.nodes.find((n) => n.type === "n8n-nodes-base.scheduleTrigger");
+      const min = gatilho?.parameters?.rule?.interval?.[0]?.minutesInterval;
+      (min === 1 ? ok : erro)(`a rodada do outbound é de 1 em 1 minuto (achei: ${min})`);
+    }
+
+    /* ------------------------------------------------------------------ *
      * ⚠️ O ENSAIO. É a única coisa no bot que afrouxa uma regra — a do
      * relógio —, então é a que mais precisa de sensor aqui.
      *
@@ -699,6 +788,19 @@ for (const arquivo of ARQUIVOS) {
       } catch (e) {
         erro(`estado ${nome} -> nó estourou: ${e.message}`);
       }
+    }
+
+    /* Responder tem o ritmo OPOSTO: 1 a 2 min, para não entregar o robô. */
+    {
+      const d = rodarCodeNode(decisor.parameters.jsCode, {
+        json: { ja_respondeu: false, ja_enviadas: 0 },
+        porNo: { "Normalizar entrada": entrada },
+        agora: NOITE,
+      })[0].json;
+      const humano = d.atrasoSeg >= 60 && d.atrasoSeg <= 120;
+      (humano ? ok : erro)(
+        `responder espera 1 a 2 min (${d.atrasoSeg}s)`,
+      );
     }
 
     // a marca que permite ao chatwoot-webhook pular a tarefa falsa

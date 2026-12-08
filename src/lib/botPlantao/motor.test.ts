@@ -63,7 +63,9 @@ describe("preparar: abertura sem IA", () => {
     if (p.etapa === "responder") {
       expect(p.decisao.origem).toBe("abertura");
       expect(p.decisao.mensagens).toHaveLength(2);
-      expect(p.decisao.atrasoSeg).toBeGreaterThanOrEqual(120);
+      // Tem mensagem do lead -> e RESPOSTA, entao 1 a 2 min.
+      expect(p.decisao.atrasoSeg).toBeGreaterThanOrEqual(60);
+      expect(p.decisao.atrasoSeg).toBeLessThanOrEqual(120);
     }
   });
 

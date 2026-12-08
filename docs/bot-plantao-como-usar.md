@@ -797,6 +797,65 @@ Gemini as conversas podem ser usadas para melhorar os produtos da Google — e a
 são mensagens reais de cliente, com nome e telefone. No tier pago, não. O gasto
 no nosso volume é de centavos por dia; a questão não é o preço.
 
+### Dois ritmos: chamar é na hora, responder leva 1-2 min
+
+✅ Elen (08/12/2026): *"quando os leads entrarem no funil, ele deve chamar na
+hr, so para responder que pode leva um dois minutos, para nao verem q e ia."*
+
+São duas coisas opostas, e por isso têm relógios diferentes:
+
+| o bot está… | espera | por quê |
+|---|---|---|
+| **puxando conversa** (lead novo no funil, que nunca escreveu) | **5 a 20 s** | ninguém escreveu, então "rápido demais" não existe — e quem acabou de preencher o formulário está com o celular na mão |
+| **respondendo** quem escreveu | **1 a 2 min** | responder em 2 segundos é o jeito mais rápido de a pessoa perceber que é robô |
+| **bom dia das 7h45** | **1 a 2 min** | é mensagem dentro de uma conversa que já existe, não primeira abordagem |
+
+Antes era um ritmo só, de 2 a 8 min, calcado na média real das consultoras
+(570 s). A Elen preferiu mais rápido dos dois lados.
+
+A espera da chamada não é zero cravado por dois motivos práticos: um nó de
+espera com `0` não tem comportamento garantido, e numa rodada com vários leads
+o sorteio evita que todos saiam no mesmo segundo.
+
+**A rodada do outbound passou de 15 min para 1 min.** Com 15 minutos, o lead
+esperava em média 7 minutos só para ser *visto* — o atraso de envio era o menor
+dos problemas. A consulta custa 80 ms e só roda dentro da janela do bot.
+
+### ⚠️ A armadilha que a pressa criou: queimar o lead de dia
+
+Esta é a mais perigosa do arquivo, porque não dá erro nenhum.
+
+A fila do outbound (`crm.bot_plantao_leads_novos`) tira da frente todo telefone
+que já tenha linha em `bot_plantao_log`. A intenção era boa: não falar duas
+vezes com a mesma pessoa.
+
+Só que o bot **grava linha para toda decisão, inclusive para calar**. Então:
+
+> Lead entra no funil às 10h da manhã. A rodada passa, o bot decide
+> *"calar: expediente, o consultor atende"*, grava a linha — e aquele lead
+> **some da fila para sempre.** À noite, que é exatamente a hora dele, ele não
+> existe mais.
+
+Com a rodada de 15 minutos isso já acontecia. Com a rodada de 1 minuto, o funil
+inteiro do dia seria queimado em minutos, em silêncio, com o n8n todo verde.
+
+**Dois consertos, que trabalham juntos:**
+
+1. **O fluxo não decide fora da janela.** O nó `Decidir outbound` começa com
+   `if (!ENSAIO && !botPodeFalar(agora)) return []`. Sem decisão não há linha,
+   e sem linha o lead continua na fila. No ensaio continua rodando de dia — é
+   para isso que o ensaio existe.
+2. **A fila só esquece quem o bot atendeu de verdade.** A função SQL passou a
+   excluir `enviou = true` **ou** linha das últimas 6 horas. Quem foi só
+   decidido sem envio (sombra, ensaio, ou calar por qualquer motivo) volta a
+   ser considerado depois. As 6 horas são o meio-termo: longo o bastante para
+   não repetir a decisão a cada minuto, curto o bastante para o lead da manhã
+   chegar inteiro ao plantão da noite.
+
+De quebra, o item 2 conserta um caso que ninguém tinha notado: antes, um lead de
+caixa sem persona era queimado **para sempre** — nem depois de cadastrarem a
+persona ele voltaria.
+
 ### O corpo cru embrulhado em `{ data }` — a fase 2 muda, com o fluxo verde
 
 Achado ao vivo em **08/12/2026**, na execução `161403`, no primeiro teste da
