@@ -100,6 +100,53 @@ const http = (nome, parameters, pos) => {
  * Corpo dos Code nodes
  * ---------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------ *
+ * ⚠️ ENSAIO — a única coisa aqui que afrouxa uma regra.
+ *
+ * ✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o
+ * horário, assim conseguimos controlar hj o dia todo, ver o que ela faria
+ * e ativar a noite."*
+ *
+ * Em true o motor decide IGNORANDO o relógio: de dia dá para ver o que ele
+ * faria de noite, com lead de verdade, e nada sai. O motor tem duas travas
+ * (ver `ensaiando` e `montar` em n8nEntry.ts): o ensaio só vale junto com a
+ * sombra, e sozinho já força `enviar: false`.
+ *
+ * PARA SOLTAR DE VERDADE: põe false aqui E false no MODO_SOMBRA. Nesta
+ * ordem — tirar a sombra sem tirar o ensaio deixaria o bot falando de dia.
+ * A conferência trava se isso acontecer.
+ * ------------------------------------------------------------------ */
+const ENSAIO = true;
+const MODO_SOMBRA = true;
+
+/* ------------------------------------------------------------------ *
+ * ⚠️ LER O ESTADO — a prova de que "verde" nao quer dizer "funcionou".
+ *
+ * Pego ao vivo em 08/12/2026 (execucao 161403): o PostgREST respondia com
+ * Content-Type "application/vnd.pgrst.object+json", o n8n nao reconhecia
+ * aquilo como JSON e entregava o corpo CRU dentro de { data: "..." }. Dai
+ * `estado.ja_respondeu` era undefined, a falha fechada disparava e a fase 2
+ * calava em TODA conversa — sem erro, sem log vermelho, fluxo verde.
+ *
+ * O no HTTP ja foi consertado. Isto aqui e o cinto: se um dia o content-type
+ * mudar de novo, o bot continua lendo em vez de emudecer calado.
+ * ------------------------------------------------------------------ */
+const LER_ESTADO = `
+function lerEstado(bruto) {
+  let e = bruto;
+  for (let i = 0; i < 3; i++) {
+    if (typeof e === 'string') {
+      try { e = JSON.parse(e); } catch (err) { return null; }
+    } else if (e && typeof e === 'object'
+               && typeof e.ja_respondeu === 'undefined'
+               && typeof e.data !== 'undefined') {
+      e = e.data;
+    } else break;
+  }
+  // A trava continua a mesma: sem ja_respondeu booleano, nao ha estado.
+  return (e && typeof e.ja_respondeu === 'boolean') ? e : null;
+}`;
+
 const NORMALIZAR = `// Entrada: webhook do Chatwoot (evento message_created).
 // Saída: o que o motor do bot precisa saber.
 ${BLOCO}
@@ -137,25 +184,29 @@ return [{ json: {
   mensagemDoLead: conteudo,
   referralDoMeta: !!(b.content_attributes && b.content_attributes.external_ad_reply),
   // ⚠️ MODO SOMBRA: em true o bot decide mas NÃO envia. Comece assim.
-  modoSombra: true,
+  modoSombra: ${MODO_SOMBRA},
+  // ⚠️ ENSAIO: em true decide ignorando o relógio, e nunca envia.
+  // Sem isto a fase 2 cala de dia ANTES de chamar a IA, e não dá para
+  // ver de dia o que ela responderia de noite.
+  ensaio: ${ENSAIO},
 }}];`;
 
 const DECIDIR_SEM_IA = `// Decide usando só a abertura determinística (sem IA).
 ${BLOCO}
+${LER_ESTADO}
 
 const e = $('Normalizar entrada').first().json;
 if (e.ignorar) {
   return [{ json: { ...e, acao: 'calar', enviar: false, mensagens: [],
                     log: 'IGNORA: ' + e.motivoIgnorar } }];
 }
-const estado = $json || {};
-
 // ⚠️ FALHA FECHADA. A resposta boa do banco é { ja_respondeu, ja_enviadas }.
-// Qualquer outra coisa (erro, timeout, corpo vazio) e o bot CALA. Sem isto,
-// banco fora do ar vira bot escrevendo para contato que a consultora já
-// atende — e ninguém percebe, porque o fluxo termina verde.
-const estadoOk = estado && typeof estado.ja_respondeu === 'boolean';
-if (!estadoOk) {
+// Qualquer outra coisa (erro, timeout, corpo vazio, corpo cru embrulhado em
+// { data }) e o bot CALA. Sem isto, banco fora do ar vira bot escrevendo
+// para contato que a consultora já atende — e ninguém percebe, porque o
+// fluxo termina verde.
+const estado = lerEstado($json);
+if (!estado) {
   return [{ json: { ...e, acao: 'calar', enviar: false, mensagens: [],
                     motivo: 'não consegui ler o estado no banco',
                     log: 'CALA: estado indisponível (falha fechada)' } }];
@@ -170,25 +221,26 @@ const d = BotPlantao.decidirSemIA({
   consultoraJaRespondeu: estado.ja_respondeu === true,
   mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
   modoSombra: e.modoSombra === true,
+  ensaio: e.ensaio === true,
 });
 return [{ json: { ...e, ...d } }];`;
 
 const PREPARAR_IA = `// Decide; se precisar de IA, monta o prompt.
 ${BLOCO}
+${LER_ESTADO}
 
 const e = $('Normalizar entrada').first().json;
 if (e.ignorar) {
   return [{ json: { ...e, etapa: 'calar', enviar: false, mensagens: [],
                     log: 'IGNORA: ' + e.motivoIgnorar } }];
 }
-const estado = $json || {};
-
 // ⚠️ FALHA FECHADA. A resposta boa do banco é { ja_respondeu, ja_enviadas }.
-// Qualquer outra coisa (erro, timeout, corpo vazio) e o bot CALA. Sem isto,
-// banco fora do ar vira bot escrevendo para contato que a consultora já
-// atende — e ninguém percebe, porque o fluxo termina verde.
-const estadoOk = estado && typeof estado.ja_respondeu === 'boolean';
-if (!estadoOk) {
+// Qualquer outra coisa (erro, timeout, corpo vazio, corpo cru embrulhado em
+// { data }) e o bot CALA. Sem isto, banco fora do ar vira bot escrevendo
+// para contato que a consultora já atende — e ninguém percebe, porque o
+// fluxo termina verde.
+const estado = lerEstado($json);
+if (!estado) {
   return [{ json: { ...e, etapa: 'calar', acao: 'calar', enviar: false, mensagens: [],
                     motivo: 'não consegui ler o estado no banco',
                     log: 'CALA: estado indisponível (falha fechada)' } }];
@@ -204,6 +256,7 @@ const entrada = {
   mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
   historico: estado.historico || [{ de: 'cliente', texto: e.mensagemDoLead }],
   modoSombra: e.modoSombra === true,
+  ensaio: e.ensaio === true,
   emailConsultor: e.emailConsultor,
 };
 const p = BotPlantao.preparar(entrada);
@@ -305,24 +358,6 @@ return linhas
   .slice(0, 20) // teto por rodada, para não disparar em rajada
   .map(l => ({ json: l }));`;
 
-/* ------------------------------------------------------------------ *
- * ⚠️ ENSAIO — a única coisa aqui que afrouxa uma regra.
- *
- * ✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o
- * horário, assim conseguimos controlar hj o dia todo, ver o que ela faria
- * e ativar a noite."*
- *
- * Em true o motor decide IGNORANDO o relógio: de dia dá para ver o que ele
- * faria de noite, com lead de verdade, e nada sai. O motor tem duas travas
- * (ver `ensaiando` e `montar` em n8nEntry.ts): o ensaio só vale junto com a
- * sombra, e sozinho já força `enviar: false`.
- *
- * PARA SOLTAR DE VERDADE: põe false aqui E false no MODO_SOMBRA. Nesta
- * ordem — tirar a sombra sem tirar o ensaio deixaria o bot falando de dia.
- * A conferência trava se isso acontecer.
- * ------------------------------------------------------------------ */
-const ENSAIO = true;
-const MODO_SOMBRA = true;
 
 const DECIDIR_OUTBOUND = `// Decide se puxa conversa com um lead que nunca escreveu.
 ${BLOCO}
@@ -527,13 +562,18 @@ function montar(comIA) {
           parameters: [
             { name: "Content-Type", value: "application/json" },
             { name: "Content-Profile", value: "crm" },
-            { name: "Accept", value: "application/vnd.pgrst.object+json" },
           ],
         },
         sendBody: true,
         specifyBody: "json",
         jsonBody: '={{ JSON.stringify({ p_telefone: $json.telefone }) }}',
-        options: { response: { response: { neverError: true } } },
+        // ⚠️ Sem o Accept "application/vnd.pgrst.object+json", e com o formato
+        // cravado em json. O n8n NAO reconhece aquele content-type como JSON:
+        // entrega o corpo cru dentro de { data: "..." }, `ja_respondeu` vira
+        // undefined e a falha fechada cala o bot — SEMPRE, com o fluxo verde.
+        options: {
+          response: { response: { neverError: true, responseFormat: "json" } },
+        },
       },
       [440, 300],
     ),
@@ -986,4 +1026,4 @@ for (const [arquivo, wf] of saidas) {
   console.log(`${arquivo}: ${wf.nodes.length} nós`);
 }
 console.log("\nImporte como fluxo NOVO. Rode em 'Execute workflow' antes de ativar.");
-console.log("O modo sombra vem LIGADO (Normalizar entrada -> modoSombra: true).");
+console.log(`modo sombra: ${MODO_SOMBRA ? "LIGADO" : "DESLIGADO"} | ensaio: ${ENSAIO ? "LIGADO" : "desligado"} (nos QUATRO fluxos)`);

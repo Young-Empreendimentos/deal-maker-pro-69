@@ -606,6 +606,19 @@ for (const arquivo of ARQUIVOS) {
     const entrada = rodarCodeNode(normalizar.parameters.jsCode, {
       json: { body: PAYLOAD_CHATWOOT },
     })[0].json;
+
+    // O ensaio agora vale também para os fluxos do webhook (08/12/2026):
+    // sem ele a fase 2 cala de dia ANTES de chamar a IA, e não dá para ver
+    // de dia o que ela responderia de noite. As mesmas duas travas valem.
+    const ENSAIO_AQUI = entrada.ensaio === true;
+    const SOMBRA_AQUI = entrada.modoSombra === true;
+    console.log(
+      `   · ensaio ${ENSAIO_AQUI ? "LIGADO" : "desligado"}, ` +
+        `sombra ${SOMBRA_AQUI ? "LIGADA" : "DESLIGADA"}`,
+    );
+    (!ENSAIO_AQUI || SOMBRA_AQUI ? ok : erro)(
+      "ensaio só existe com a sombra ligada",
+    );
     const r = rodarCodeNode(decisor.parameters.jsCode, {
       json: { ja_respondeu: false, ja_enviadas: 0 },
       porNo: { "Normalizar entrada": entrada },
@@ -635,6 +648,9 @@ for (const arquivo of ARQUIVOS) {
       ["array vazio", []],
       ["texto solto", "Internal Server Error"],
       ["null", null],
+      // O embrulho do n8n com lixo dentro: continua sendo calar.
+      ["{ data: lixo }", { data: "Internal Server Error" }],
+      ["{ data: json sem ja_respondeu }", { data: '{"erro":"nao achei"}' }],
     ];
     for (const [nome, resposta] of respostasRuins) {
       try {
@@ -651,6 +667,37 @@ for (const arquivo of ARQUIVOS) {
       } catch (e) {
         // Estourar também é falha fechada: o fluxo fica vermelho e nada sai.
         ok(`banco devolveu ${nome} -> nó estourou, nada enviado`);
+      }
+    }
+
+    /* ------------------------------------------------------------------ *
+     * ⚠️ O CORPO CRU EMBRULHADO EM { data }.
+     *
+     * Pego ao vivo em 08/12/2026, execução 161403: o PostgREST respondia com
+     * Content-Type "application/vnd.pgrst.object+json", o n8n não tratava
+     * aquilo como JSON e entregava o corpo CRU dentro de { data: "..." }.
+     * A falha fechada disparava e a fase 2 calava em TODA conversa — sem
+     * erro, sem log vermelho, fluxo verde.
+     *
+     * Aqui o certo é o OPOSTO dos casos de cima: o bot TEM que ler e falar.
+     * ------------------------------------------------------------------ */
+    for (const [nome, resposta] of [
+      ["objeto direto", { ja_respondeu: false, ja_enviadas: 0 }],
+      ["embrulhado em { data }", { data: '{"ja_respondeu":false,"ja_enviadas":0}' }],
+      ["texto JSON solto", '{"ja_respondeu":false,"ja_enviadas":0}'],
+    ]) {
+      try {
+        const j = rodarCodeNode(decisor.parameters.jsCode, {
+          json: resposta,
+          porNo: { "Normalizar entrada": entrada },
+          agora: NOITE,
+        })[0].json;
+        const leu = Array.isArray(j.mensagens) && j.mensagens.length > 0;
+        (leu ? ok : erro)(
+          `estado ${nome} -> ${leu ? "lido, o bot fala" : "MUDO (o verde que mente!)"}`,
+        );
+      } catch (e) {
+        erro(`estado ${nome} -> nó estourou: ${e.message}`);
       }
     }
 
@@ -680,9 +727,20 @@ for (const arquivo of ARQUIVOS) {
             agora: NOITE,
           })[0].json;
           const calou = !(Array.isArray(j.mensagens) && j.mensagens.length > 0);
-          (calou ? ok : erro)(
-            `${consultora} está fora do piloto -> ${calou ? 'cala' : 'FALOU (errado!)'}`,
-          );
+          if (ENSAIO_AQUI) {
+            // Em ensaio a sombra MOSTRA o que diria por quem não está no
+            // ar — e é a trava do enviar que segura, não a do piloto.
+            (!calou ? ok : erro)(
+              `${consultora} fora do piloto -> o ensaio mostra o que diria`,
+            );
+            (j.enviar === false ? ok : erro)(
+              `  e mesmo assim não envia (enviar = ${j.enviar})`,
+            );
+          } else {
+            (calou ? ok : erro)(
+              `${consultora} está fora do piloto -> ${calou ? 'cala' : 'FALOU (errado!)'}`,
+            );
+          }
         } catch (e) {
           erro(`piloto (${consultora}) estourou: ${e.message}`);
         }
@@ -695,9 +753,19 @@ for (const arquivo of ARQUIVOS) {
       porNo: { "Normalizar entrada": entrada },
       agora: "2026-12-03T12:00:00Z", // 9h BRT
     });
-    ((r3[0].json.acao === "calar" || r3[0].json.etapa === "calar") ? ok : erro)(
-      "cala no expediente",
-    );
+    const noExpediente = r3[0].json;
+    const calouNoExpediente =
+      noExpediente.acao === "calar" || noExpediente.etapa === "calar";
+    if (ENSAIO_AQUI) {
+      (!calouNoExpediente ? ok : erro)(
+        "no expediente o ensaio mostra o que ele diria de noite",
+      );
+      (noExpediente.enviar === false ? ok : erro)(
+        `  e no expediente nada sai (enviar = ${noExpediente.enviar})`,
+      );
+    } else {
+      (calouNoExpediente ? ok : erro)("cala no expediente");
+    }
     ((r2[0].json.acao === "calar" || r2[0].json.etapa === "calar") ? ok : erro)(
       "cala quando a consultora já respondeu",
     );

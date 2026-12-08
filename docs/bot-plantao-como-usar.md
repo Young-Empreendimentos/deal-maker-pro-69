@@ -797,6 +797,49 @@ Gemini as conversas podem ser usadas para melhorar os produtos da Google — e a
 são mensagens reais de cliente, com nome e telefone. No tier pago, não. O gasto
 no nosso volume é de centavos por dia; a questão não é o preço.
 
+### O corpo cru embrulhado em `{ data }` — a fase 2 muda, com o fluxo verde
+
+Achado ao vivo em **08/12/2026**, na execução `161403`, no primeiro teste da
+fase 2 contra o Gemini de verdade. É o melhor exemplo do defeito que mais
+aparece aqui: **termina verde e não faz nada.**
+
+O nó `Buscar estado` chamava o PostgREST com o cabeçalho
+`Accept: application/vnd.pgrst.object+json`. O n8n **não reconhece esse
+content-type como JSON**: em vez de entregar o objeto, ele entrega o corpo
+**cru, como texto, dentro de `{ data: "..." }`**.
+
+Do lado de dentro, o que o nó de decisão lia era isto:
+
+```
+{ "data": "{\"ja_respondeu\":false,\"ja_enviadas\":0}" }
+```
+
+`estado.ja_respondeu` era `undefined`. A falha fechada fazia o que devia fazer
+— **calar** — e o registro saía com `motivo: "não consegui ler o estado no
+banco"`. Só que isso não ia acontecer uma vez: ia acontecer **em toda conversa,
+para sempre**. A fase 2 teria nascido muda, e o n8n mostraria execução
+bem-sucedida em cima de bem-sucedida.
+
+**Por que os outros fluxos não tinham isso:** o outbound e o bom dia chamam o
+banco sem aquele `Accept`. O cabeçalho exótico só existia nos dois fluxos de
+webhook.
+
+**O conserto, em três camadas:**
+
+1. O cabeçalho `Accept` saiu, e o nó agora manda `responseFormat: "json"`.
+2. Os nós de decisão passaram a usar `lerEstado()`, que aceita o objeto direto,
+   o texto JSON solto e o embrulho `{ data }` — e continua exigindo
+   `ja_respondeu` booleano no fim. **Afrouxar o formato não afrouxa a trava.**
+3. A conferência ganhou o sensor dos dois lados: `{ data: "<json bom>" }` tem
+   que ser **lido** (o bot fala), e `{ data: "lixo" }`, `{ data: "{...}" }` sem
+   `ja_respondeu`, corpo vazio, array vazio, texto solto e `null` têm que
+   **calar**.
+
+> **A regra que fica:** quando um nó HTTP alimenta uma decisão, o formato da
+> resposta é parte da decisão. Confira o corpo **como o nó seguinte o enxerga**,
+> não como a API promete. E rode a coisa inteira — este defeito passou por 278
+> testes e 245 conferências sem aparecer, porque nenhum deles era o n8n.
+
 ### Webhook repetido
 
 O nó de webhook responde na hora (`onReceived`), então o Chatwoot não repete a
@@ -843,8 +886,10 @@ where t.titulo = 'Atendimento WhatsApp'
 
 - **E-mail da visita**: o nó existe e foi conferido no simulador, mas **ainda
   não enviou um e-mail de verdade**. Depende da fase 2 rodar contra o modelo.
-- **Fase 2 (IA)**: o fluxo existe e foi conferido, mas nunca rodou contra o
-  modelo de verdade. Só depois da fase 1 estável e de uma rodada em modo sombra.
+- **Fase 2 (IA)**: ✅ **rodou contra o Gemini de verdade em 08/12/2026**
+  (execução `161420`), em ensaio: o modelo respondeu, a trava de estilo
+  aprovou, e `enviar` ficou `false`. O que falta é o webhook do Chatwoot
+  apontar para ela e o faturamento do Google estar ativo — ver o aviso acima.
 - **Bom dia das 7h45**: conferido no simulador e no banco, mas ainda não rodou
   numa manhã de verdade — depende de o plantão ter atendido alguém na véspera.
 - **Tarefa falsa no Pingolead**: a mensagem do bot já vai marcada, mas falta a
