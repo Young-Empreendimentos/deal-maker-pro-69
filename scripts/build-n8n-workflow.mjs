@@ -338,7 +338,23 @@ for (const item of $input.all()) {
   const msgs = d.mensagens || [];
   for (let i = 0; i < msgs.length; i++) {
     saida.push({ json: {
-      texto: msgs[i],
+      // A MARCA INVISIVEL (U+200B) no fim de toda mensagem do bot.
+      //
+      // Sem ela, cada abertura que o bot manda pela Evolution cria uma
+      // tarefa "Atendimento WhatsApp" NO NOME DO CONSULTOR, concluida,
+      // como se ele tivesse atendido o lead de madrugada.
+      //
+      // A trava que ja existia na chatwoot-webhook olha
+      // content_attributes.bot_plantao, que SO existe quando a mensagem
+      // sai pela API do Chatwoot. O outbound e o bom dia saem pela
+      // Evolution: a integracao espelha o texto no Chatwoot sem atributo
+      // nenhum, e a trava passava batido. Descoberto no teste de envio de
+      // 08/12/2026, horas antes de o bot entrar no ar.
+      //
+      // O caractere e invisivel no WhatsApp e viaja junto com o texto, o
+      // que o torna uma marca sem timing e sem consulta — e o mesmo
+      // truque que o bot do financeiro usa desde setembro.
+      texto: msgs[i] + String.fromCharCode(8203),
       indice: i,
       esperaSeg: i === 0
         ? Number(d.atrasoSeg) || 0

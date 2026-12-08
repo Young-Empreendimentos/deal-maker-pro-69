@@ -27,10 +27,62 @@ Passo a passo para colocar no ar. O projeto e as decisões estão em
 | Credencial do Chatwoot | `/accounts/1/inboxes` | 200, caixa 11 = Diego |
 | O webhook sobreviveu ao religar | POST de teste às 14h17 | calou: *"expediente: o consultor atende"*, `enviar: false`, log gravado |
 
-⚠️ **O que ainda NÃO foi provado com mensagem real:** o envio em si — o POST
-da Evolution e o espelho no Chatwoot nunca rodaram de verdade. A credencial e
-a instância estão provadas; o disparo, não. A primeira mensagem de verdade do
-bot vai ser a de hoje à noite.
+### O envio foi provado com mensagem real (08/12/2026, 14h27)
+
+✅ Elen passou um número e o bot mandou de verdade, pelos **mesmos nós** que
+rodam em produção — "Separar mensagens", "Uma mensagem por vez", "Esperar a
+vez" e "Enviar pela Evolution", copiados tal como estão no ar.
+
+| O quê | Resultado |
+|---|---|
+| Duas mensagens pela Evolution | 14:27:31 e 14:27:37 — 6s de intervalo, as duas aceitas |
+| Chegaram separadas, não coladas | sim (é a rajada que faz parecer gente) |
+| Conversa criada no Chatwoot | 4717, caixa 11 (Diego), atribuída ao Diego sozinha |
+| O lead respondeu | "Oi não conheço", 14:27:57 |
+| A resposta caiu na fase 2 | calou: *"expediente: o consultor atende"* |
+
+---
+
+## ⚠️ A tarefa falsa que a v21 só consertou pela metade
+
+O teste acima achou um defeito que ia entrar no ar junto com o bot.
+
+A `chatwoot-webhook` já tinha uma trava (v21, de manhã) para a mensagem do bot
+**não** virar tarefa "Atendimento WhatsApp" no nome do consultor. Ela olhava
+`content_attributes.bot_plantao`.
+
+**Só que esse atributo só existe num dos dois caminhos de envio:**
+
+| Caminho | Quem usa | Sai por | Leva o atributo? |
+|---|---|---|---|
+| Resposta | fase 1 e fase 2 | API do Chatwoot | ✅ sim |
+| **Abertura de lead novo** | outbound | **Evolution** | ❌ não |
+| **Bom dia das 7h45** | followup | **Evolution** | ❌ não |
+
+A integração Evolution→Chatwoot espelha só o **texto**. Então a trava passava
+batido justamente na **abertura**, que é a mensagem que o bot mais manda — e
+todo lead do funil tem negócio, que é a condição que faz a tarefa nascer.
+Cada lead chamado de madrugada ia aparecer de manhã como um atendimento
+concluído que o consultor nunca fez.
+
+**O conserto: a marca invisível.** Toda mensagem do bot sai assinada com
+`U+200B` (zero-width space) no fim — é o mesmo truque que o bot do financeiro
+usa desde setembro. Ela viaja dentro do texto, então não depende de atributo,
+de consulta ao banco nem de quem chega primeiro. A `chatwoot-webhook` (v22 /
+deploy 40) aceita **as duas** assinaturas: basta uma reconhecer.
+
+**Provado de ponta a ponta** às 14h35: mandei uma mensagem com a marca pela
+Evolution e li de volta em `crm.crm_atendimento_mensagens` —
+`position(chr(8203) in conteudo) > 0` deu **true**. Ou seja: a marca atravessa
+WhatsApp → Evolution → Chatwoot → edge function → banco sem ser comida.
+
+O sensor que impede a volta do defeito está na conferência dos fluxos:
+*"toda mensagem sai assinada como do bot"* e *"a marca não é o texto
+inteiro"*, nos quatro fluxos.
+
+⚠️ **Se um dia a marca sumir do texto** (alguém limpando espaços, uma versão
+nova da Evolution), a tarefa falsa volta calada — ninguém vê erro. É por isso
+que a conferência cobra a marca em todo fluxo gerado.
 
 ---
 

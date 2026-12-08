@@ -457,6 +457,26 @@ for (const arquivo of ARQUIVOS) {
       (faltando.length === 0 ? ok : erro)(
         `  cada mensagem leva telefone e instância (${faltando.length} sem)`,
       );
+      // A MARCA INVISIVEL que diz 'quem falou aqui foi o bot'.
+      //
+      // Quem a le e a chatwoot-webhook, para NAO criar a tarefa
+      // "Atendimento WhatsApp" no nome do consultor. O atributo
+      // content_attributes.bot_plantao so existe no caminho do Chatwoot;
+      // a abertura e o bom dia saem pela Evolution e chegam sem atributo
+      // nenhum. Sem a marca, toda abertura vira tarefa falsa.
+      //
+      // Conferido aqui, e nao no motor, de proposito: quem monta o 'texto'
+      // que sai no ar e este no, nao o motor.
+      const MARCA = String.fromCharCode(8203);
+      const semMarca = sai.filter((i) => String(i.json.texto).slice(-1) !== MARCA);
+      (semMarca.length === 0 ? ok : erro)(
+        `  toda mensagem sai assinada como do bot (${semMarca.length} sem a marca)`,
+      );
+      const vazia = sai.filter((i) => String(i.json.texto).replace(MARCA, "").trim() === "");
+      (vazia.length === 0 ? ok : erro)(
+        `  e a marca nao e o texto inteiro (${vazia.length} mensagem so com a marca)`,
+      );
+
       const esperas = sai.map((i) => i.json.esperaSeg);
       (esperas.every((s) => typeof s === "number" && s >= 0) ? ok : erro)(
         `  cada mensagem tem a sua espera: ${esperas.join(", ")}s`,
