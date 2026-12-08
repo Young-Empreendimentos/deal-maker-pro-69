@@ -892,5 +892,14 @@ where t.titulo = 'Atendimento WhatsApp'
   apontar para ela e o faturamento do Google estar ativo — ver o aviso acima.
 - **Bom dia das 7h45**: conferido no simulador e no banco, mas ainda não rodou
   numa manhã de verdade — depende de o plantão ter atendido alguém na véspera.
-- **Tarefa falsa no Pingolead**: a mensagem do bot já vai marcada, mas falta a
-  linha do outro lado, no `chatwoot-webhook`. Ver a seção acima.
+- **Tarefa falsa no Pingolead**: ✅ **resolvido em 08/12/2026**. A edge function
+  `chatwoot-webhook` foi para a **v39**: ela lê `content_attributes.bot_plantao`
+  e pula a tarefa quando a mensagem é do bot. A mensagem continua espelhada no
+  CRM — some só a tarefa. ⚠️ Ainda **não foi exercitado na vida real**: o bot
+  nunca enviou. Na primeira noite solta, conferir com a consulta da seção
+  "A tarefa falsa" se nasceu alguma tarefa em cima de uma mensagem do bot.
+
+- ⚠️ **A cópia de `supabase/functions/chatwoot-webhook/index.ts` neste repositório
+  está velha** — é de agosto/2026, 120 linhas, enquanto a de produção tem ~250 e
+  está na v39. **Não publique a partir daqui**: isso desfaria quatro meses de
+  mudanças, inclusive a trava acima.
