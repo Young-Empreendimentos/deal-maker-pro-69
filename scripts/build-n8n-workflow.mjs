@@ -282,7 +282,9 @@ const consultora = BotPlantao.PERSONA_POR_INBOX[Number(l.inbox_id)];
 if (!consultora) {
   return [{ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
                     motivo: 'caixa ' + l.inbox_id + ' não está no bot (sem persona cadastrada)',
-                    log: 'CALA: caixa ' + l.inbox_id + ' sem persona' } }];
+                    log: 'CALA: caixa ' + l.inbox_id + ' sem persona',
+                    // sem isto a linha do log diria que NÃO estava em sombra
+                    modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } }];
 }
 
 const d = BotPlantao.decidirSemIA({
@@ -593,7 +595,11 @@ nos.push(code("Montar registro", GRAVAR, [1980, 420]));
         sendBody: true,
         specifyBody: "json",
         jsonBody: "={{ JSON.stringify($json) }}",
-        options: { response: { response: { neverError: true } } },
+        // ⚠️ SEM neverError aqui, de propósito. É o último nó: se a
+        // gravação falhar, a execução tem que ficar VERMELHA no n8n. Com
+        // neverError, um INSERT recusado pelo banco (ex.: not-null) fazia
+        // o fluxo terminar verde com o log vazio. Pego em 08/12/2026.
+        options: {},
       },
       [2200, 420],
     ),
@@ -728,7 +734,11 @@ function montarOutbound() {
         sendBody: true,
         specifyBody: "json",
         jsonBody: "={{ JSON.stringify($json) }}",
-        options: { response: { response: { neverError: true } } },
+        // ⚠️ SEM neverError aqui, de propósito. É o último nó: se a
+        // gravação falhar, a execução tem que ficar VERMELHA no n8n. Com
+        // neverError, um INSERT recusado pelo banco (ex.: not-null) fazia
+        // o fluxo terminar verde com o log vazio. Pego em 08/12/2026.
+        options: {},
       },
       [1320, 420],
     ),
@@ -866,7 +876,11 @@ function montarFollowUpManha() {
         sendBody: true,
         specifyBody: "json",
         jsonBody: "={{ JSON.stringify($json) }}",
-        options: { response: { response: { neverError: true } } },
+        // ⚠️ SEM neverError aqui, de propósito. É o último nó: se a
+        // gravação falhar, a execução tem que ficar VERMELHA no n8n. Com
+        // neverError, um INSERT recusado pelo banco (ex.: not-null) fazia
+        // o fluxo terminar verde com o log vazio. Pego em 08/12/2026.
+        options: {},
       },
       [1320, 420],
     ),

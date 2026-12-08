@@ -234,6 +234,18 @@ for (const arquivo of ARQUIVOS) {
       );
     }
 
+    // ⚠️ Gravar no log NAO pode engolir erro. Ele e o ultimo no: se o
+    // INSERT for recusado (ex.: not-null), a execucao TEM que ficar
+    // vermelha. Com neverError o fluxo terminava verde e o log vazio.
+    for (const n of https.filter((n) => n.name === "Gravar no log")) {
+      const engole = JSON.stringify(n.parameters?.options || {}).includes("neverError");
+      (!engole ? ok : erro)(
+        engole
+          ? `${n.name}: neverError LIGADO — falha de gravacao fica invisivel`
+          : `${n.name}: falha de gravacao aparece`,
+      );
+    }
+
     // E segredo nenhum pode ter vazado para dentro do JSON.
     const vazou = cru.match(/sb_secret_[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]{10,}/);
     (!vazou ? ok : erro)(
@@ -340,6 +352,12 @@ for (const arquivo of ARQUIVOS) {
         (falou === deveFalar ? ok : erro)(
           `${nome} -> ${falou ? "fala" : "cala"}${falou === deveFalar ? "" : " (ERRADO)"}` +
             (falou ? "" : ` [${j.motivo || ""}]`),
+        );
+        // A linha do log precisa dizer que foi sombra — inclusive quando
+        // cala. Sem isto a gravacao sai com modo_sombra = false e a Elen
+        // le o ensaio como se fosse envio de verdade.
+        (j.modoSombra === true ? ok : erro)(
+          `  ${nome}: a linha do log marca sombra (veio ${j.modoSombra})`,
         );
         // Falando ou calando, em ensaio nada pode sair. Nem de dia.
         if (ENSAIO_LIGADO && j.enviar !== false) {

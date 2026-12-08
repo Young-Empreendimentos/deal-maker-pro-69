@@ -136,6 +136,55 @@ pacote antigo ela reproduz o erro exato (`Cannot read properties of undefined
 
 ---
 
+## O log vazio, e por que o fluxo ficava verde
+
+Com o bloco consertado o fluxo rodou inteiro, todos os nós verdes — e
+`crm.bot_plantao_log` continuou **vazio**. Abrindo o nó "Gravar no log":
+
+```
+code: 23502
+message: null value in column "consultora" of relation "bot_plantao_log"
+         violates not-null constraint
+```
+
+Duas coisas erradas ao mesmo tempo:
+
+1. **A tabela exigia `consultora`.** Mas lead de caixa que não tem persona
+   (a 12, da Carolini) não tem consultora nenhuma — e é justamente a linha
+   que mostra *por que* o bot calou. Hoje a coluna aceita nulo, com
+   `comment on column` explicando quando.
+2. **O nó tinha `neverError: true`.** Ele existia para o bot não quebrar se o
+   log falhasse; o efeito foi o banco recusar o INSERT e **ninguém ficar
+   sabendo**. Agora os três nós de log falham alto: é o último nó de cada
+   fluxo, a mensagem já saiu, então uma execução vermelha no n8n não custa
+   nada e é a única forma de aparecer.
+
+De quebra: o ramo "caixa sem persona" gravava `modo_sombra = false`, porque
+saía antes de o motor montar a decisão. Faria o ensaio parecer envio real.
+
+Depois dos três consertos, a primeira linha de verdade:
+
+| | |
+|---|---|
+| consultora | *(nula)* |
+| acao | `calar` |
+| enviou | `false` |
+| modo_sombra | `true` |
+| motivo | caixa 12 não está no bot (sem persona cadastrada) |
+
+### ⚠️ Um lead por rodada
+
+Ainda em aberto, e não é bug do dia: o "Escolher lead" entrega até **30**
+leads, mas o "Decidir outbound" roda em *Run Once for All Items* e usa
+`$json`, que é só o **primeiro**. Os outros somem sem aviso.
+
+A 15 em 15 minutos isso dá 4 leads por hora, ~56 numa noite — pode até ser
+pouco na prática. Mas é uma escolha que ninguém fez: ou vira pacing de
+propósito e documentado, ou o nó passa a processar todos. Mexer nisso muda
+**quantas pessoas o bot aborda numa tacada só**, então é decisão da Elen.
+
+---
+
 ## O schema `crm`, que quase deixou o bot mudo
 
 As três funções e a tabela de log do bot moram no schema **`crm`**, não no
