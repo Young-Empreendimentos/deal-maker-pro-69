@@ -81,6 +81,32 @@ const CASOS_IGNORAR = [
  * `agora` congela o relógio: o bot só fala fora do expediente, então rodar
  * esta conferência às 9h da manhã daria "calar" e pareceria defeito.
  */
+/* ------------------------------------------------------------------ *
+ * ⚠️ O SANDBOX DO n8n NÃO É O NODE.
+ *
+ * Conferido ao vivo no n8n dela em 08/12/2026, rodando um nó de
+ * diagnóstico: `Object.defineProperty` existe, é `function`, **não faz
+ * nada e não reclama**:
+ *
+ *   Object.defineProperty({}, 'x', { value: 1 })  ->  {}   sem erro
+ *
+ * O esbuild monta os `export` de um módulo ESM inteiramente com ela
+ * (__export / __toCommonJS). Resultado: o bloco do bot carregava, o
+ * `typeof BotPlantao` dava 'object', e TODA propriedade era undefined.
+ * O erro que apareceu foi `Cannot read properties of undefined` — mil
+ * linhas depois da causa.
+ *
+ * Esta conferência rodava num vm limpo do Node e passava. Por isso ela
+ * agora capa a `defineProperty` igual: o que passa aqui, passa lá.
+ * ------------------------------------------------------------------ */
+function objetoDoN8n() {
+  const falso = Object.create(Object);
+  // as únicas que o n8n capa; o resto fica igual
+  falso.defineProperty = (alvo) => alvo;
+  falso.defineProperties = (alvo) => alvo;
+  return falso;
+}
+
 function rodarCodeNode(jsCode, { json, porNo = {}, env = {}, agora }) {
   const RelogioReal = Date;
   const Congelado = agora
@@ -94,6 +120,7 @@ function rodarCodeNode(jsCode, { json, porNo = {}, env = {}, agora }) {
 
   const ctx = vm.createContext({
     console,
+    Object: objetoDoN8n(),
     Date: Congelado,
     $json: json,
     $env: env,

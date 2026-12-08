@@ -17,7 +17,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 
 const RAIZ = path.resolve(import.meta.dirname, "..");
-const ENTRADA = path.join(RAIZ, "src/lib/botPlantao/n8nEntry.ts");
+const ENTRADA = path.join(RAIZ, "src/lib/botPlantao/n8nGlobal.ts");
 const SAIDA_DIR = path.join(RAIZ, "dist-n8n");
 const SAIDA = path.join(SAIDA_DIR, "bot-plantao.js");
 
@@ -53,15 +53,31 @@ await build({
   entryPoints: [ENTRADA],
   bundle: true,
   format: "iife",
-  globalName: "BotPlantao",
+  // ⛔ SEM globalName, e a entrada (n8nGlobal.ts) não exporta nada.
+  //
+  // Com export, o esbuild monta a saída com `Object.defineProperty`
+  // (__export / __toCommonJS). E no sandbox do Code node do n8n essa
+  // função NÃO FAZ NADA e não reclama — conferido ao vivo em 08/12/2026.
+  // Resultado: o bloco carregava, `typeof BotPlantao` dava 'object', e
+  // todas as propriedades eram undefined. O bot nunca teria funcionado.
+  //
+  // Sem export, o esbuild só concatena e a entrada pendura o objeto no
+  // globalThis com uma atribuição comum, que funciona lá dentro.
   platform: "neutral",
   target: "es2020",
   legalComments: "none",
   outfile: SAIDA,
-  // Sem isto o global vira o NAMESPACE do módulo, e o objeto cheio fica em
-  // BotPlantao.BotPlantao — ou seja, BotPlantao.PERSONAS some. Achado pelo
-  // scripts/validar-n8n.mjs antes de ir para o n8n.
-  footer: { js: "BotPlantao = BotPlantao.BotPlantao || BotPlantao;" },
+  // A trava: se o bloco não carregar, o nó MORRE na hora, com nome. Esta
+  // falha já foi silenciosa uma vez; não vai ser de novo.
+  footer: {
+    js: [
+      "var BotPlantao = globalThis.BotPlantao;",
+      "if (!BotPlantao || !BotPlantao.PERSONA_POR_INBOX) {",
+      "  throw new Error('BOT DE PLANTAO: o bloco gerado nao carregou " +
+        "(BotPlantao vazio). Gere de novo com npm run bot:build.');",
+      "}",
+    ].join("\n"),
+  },
 });
 
 const corpo = await readFile(SAIDA, "utf8");

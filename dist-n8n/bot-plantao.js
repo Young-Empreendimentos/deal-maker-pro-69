@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 09:05:57 (BRT)
+ * Gerado em: 08/12/2026, 09:15:53 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -22,37 +22,7 @@
  * d.mensagens  -> array de textos já validados
  * d.atrasoSeg  -> quanto esperar antes de enviar (2 a 8 min)
  * ============================================================ */
-var BotPlantao = (() => {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-  // src/lib/botPlantao/n8nEntry.ts
-  var n8nEntry_exports = {};
-  __export(n8nEntry_exports, {
-    BotPlantao: () => BotPlantao,
-    LIMITE_MENSAGENS_POR_CONVERSA: () => LIMITE_MENSAGENS_POR_CONVERSA,
-    concluir: () => concluir,
-    decidirBomDia: () => decidirBomDia,
-    decidirSemIA: () => decidirSemIA,
-    ensaiando: () => ensaiando,
-    preparar: () => preparar
-  });
-
+(() => {
   // src/lib/botPlantao/frases.ts
   var FRASES = {
     /* --- Modalidade de financiamento: pode falar, porque não tem número --- */
@@ -986,6 +956,11 @@ Escreva a pr\xF3xima mensagem.`;
     MAX_CHARS,
     LIMITE_MENSAGENS_POR_CONVERSA
   };
-  return __toCommonJS(n8nEntry_exports);
+
+  // src/lib/botPlantao/n8nGlobal.ts
+  globalThis.BotPlantao = BotPlantao;
 })();
-BotPlantao = BotPlantao.BotPlantao || BotPlantao;
+var BotPlantao = globalThis.BotPlantao;
+if (!BotPlantao || !BotPlantao.PERSONA_POR_INBOX) {
+  throw new Error('BOT DE PLANTAO: o bloco gerado nao carregou (BotPlantao vazio). Gere de novo com npm run bot:build.');
+}

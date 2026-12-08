@@ -66,6 +66,76 @@ puro. O bot de plantão não faz isso.
 
 ---
 
+## O sandbox do n8n não é o Node (o pior achado do dia)
+
+Em 08/12/2026 o fluxo rodou inteiro pela primeira vez, e morreu assim:
+
+```
+Problem in node 'Decidir outbound'
+Cannot read properties of undefined (reading '12')  [line 996]
+```
+
+O `BotPlantao.PERSONA_POR_INBOX` estava `undefined`. O bloco carregava, o
+`typeof BotPlantao` dava `object` — e **todas** as propriedades eram
+`undefined`. O código salvo no n8n era idêntico ao do repositório, e aqui
+rodava. A conferência passava.
+
+Rodando um nó de diagnóstico dentro da instância dela, a causa:
+
+| teste no Code node do n8n | resultado |
+|---|---|
+| `typeof Object.defineProperty` | `function` |
+| `Object.keys(Object.defineProperty({}, 'x', { get: () => 1 }))` | **vazio** |
+| `Object.getOwnPropertyNames(Object.defineProperty({}, 'y', { value: 2 }))` | **vazio** |
+| `{ a: 1, b: 2 }` | `a,b` |
+| `globalThis.x = 7` | `7` |
+
+⛔ **`Object.defineProperty` existe, não faz nada e não reclama.**
+
+E o esbuild monta os `export` de um módulo ESM **inteiramente** com ela
+(`__export`, `__toCommonJS`, `__copyProps`). Ou seja: o pacote exportava um
+objeto vazio, em silêncio, e o erro aparecia mil linhas depois da causa.
+
+**O bot nunca teria funcionado no n8n.** Nem a fase 1, nem a fase 2, nem o bom
+dia — todos os Code nodes dependem desse bloco. E não era um erro que o modo
+sombra pegaria: ele estoura antes de decidir qualquer coisa.
+
+### O conserto
+
+`src/lib/botPlantao/n8nGlobal.ts`, uma entrada **sem export nenhum**, que
+importa o objeto já montado e o pendura no `globalThis` com atribuição comum:
+
+```ts
+import { BotPlantao } from "./n8nEntry";
+(globalThis as unknown as Record<string, unknown>).BotPlantao = BotPlantao;
+```
+
+Sem export, o esbuild não gera nada de `defineProperty` — zero ocorrências no
+bloco. E o rodapé do bloco virou uma trava que **mata o nó na hora** se o
+bloco não carregar, em vez de deixar passar e explodir longe:
+
+```js
+var BotPlantao = globalThis.BotPlantao;
+if (!BotPlantao || !BotPlantao.PERSONA_POR_INBOX) {
+  throw new Error('BOT DE PLANTAO: o bloco gerado nao carregou ...');
+}
+```
+
+### O sensor
+
+A conferência passava porque rodava os Code nodes num `vm` limpo do Node.
+Agora ela **capa a `Object.defineProperty` igual ao n8n** antes de rodar
+(`objetoDoN8n()` em `scripts/validar-n8n.mjs`). Testado dos dois lados: com o
+pacote antigo ela reproduz o erro exato (`Cannot read properties of undefined
+(reading '11')`), e com o novo passa. O que passa aqui, passa lá.
+
+> **A regra que fica:** sandbox de terceiro não é o seu runtime. Antes de
+> confiar num bloco gerado, rode um nó de diagnóstico **dentro dele** e meça
+> o que existe de verdade — e depois faça a conferência imitar o que você
+> mediu. Ler a documentação não teria pegado isto.
+
+---
+
 ## O schema `crm`, que quase deixou o bot mudo
 
 As três funções e a tabela de log do bot moram no schema **`crm`**, não no
