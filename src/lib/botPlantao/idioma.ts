@@ -1,0 +1,181 @@
+/**
+ * ESPANHOL: o bot cala e deixa para o consultor.
+ *
+ * ✅ Elen (08/12/2026), depois de ver os números: *"trava e cala."*
+ *
+ * Por que isto existe
+ * -------------------
+ * O Diego é o consultor do piloto e é o único que recebe uruguaio: nos dois
+ * dias de sombra, 9 das 38 decisões dele foram para número +598 — nenhum
+ * outro consultor teve um. Em 30 dias foram 76 contatos do Uruguai, e entre
+ * o que eles escrevem palavra espanhola aparece 2,4x mais que portuguesa.
+ *
+ * E o Diego **responde em espanhol**, fluente. O bot não: o prompt é em
+ * português e TODA frase aprovada é em português. Ou seja, sem esta trava o
+ * bot responderia em português a quem escreveu em espanhol — que é
+ * exatamente o tipo de coisa que entrega que não é o Diego falando.
+ *
+ * Pior que isso: `"Hola, cuánto cuesta?"` **não** casava com a trava de
+ * dinheiro (`\bquanto\b` não pega "cuánto"), então a pergunta que o bot
+ * nunca pode responder caía na IA em vez de bater na frase fixa. Calar
+ * resolve os dois de uma vez, porque nem chega na IA.
+ *
+ * Para que lado isto erra
+ * -----------------------
+ * Os dois erros possíveis NÃO custam igual:
+ *
+ *  · calar um lead que escrevia em português = lead largado até de manhã.
+ *    Caro. É o erro que a Elen mais odeia.
+ *  · falar com um lead que escrevia em espanhol = o bot responde na língua
+ *    errada. Chato, mas o consultor assume de manhã do mesmo jeito.
+ *
+ * Por isso a regra é ASSIMÉTRICA e exigente: só cala com **sinal espanhol e
+ * nenhum sinal português**. Na dúvida, fala. O portunhol da fronteira
+ * ("Ti sabe me dizer que data irão entregar os terrenos?", mensagem real de
+ * um número +598) tem marca portuguesa e portanto NÃO cala — e está certo:
+ * o Diego respondeu essa em português.
+ *
+ * ⚙️ Isto é classificação por palavra, não IA — determinístico e testável.
+ * O DDI não entra na conta de propósito: tem uruguaio que escreve em
+ * português e brasileiro que escreve em espanhol. Vale o que a pessoa
+ * escreveu, não o número dela.
+ *
+ * ⚠️ A ARMADILHA QUE CUSTOU A PRIMEIRA VERSÃO DISTO
+ * -------------------------------------------------
+ * `/\bvocê\b/` **não casa com "você,"**. O `\b` do JavaScript é ASCII: para
+ * ele "ê" não é letra, então depois de "você" vem não-letra seguida de
+ * não-letra (a vírgula) e a borda não existe. Palavra que TERMINA em acento
+ * — `você`, `aqui` não, mas `sí`, `aquí`, `información` sim — perde o `\b`
+ * final em silêncio, e o teste passa a dizer que português é espanhol.
+ *
+ * O conserto é não depender de acento nenhum: as palavras são comparadas com
+ * o texto **sem acento** (`semAcento`), e os sinais que SÓ existem por causa
+ * do acento (`¿ ¡ ñ ã õ ç`) são olhados no texto original, antes da limpeza.
+ */
+
+/** "coração" -> "coracao". Também come o ñ, por isso ele é olhado antes. */
+function semAcento(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+/** Só existe em espanhol, e some se a gente tirar o acento: olhar antes. */
+const ESPANHOL_NO_ORIGINAL = /[¿¡ñ]/;
+
+/** Só existe em português, e some se a gente tirar o acento: olhar antes. */
+const PORTUGUES_NO_ORIGINAL = /[ãõç]/;
+
+/**
+ * Palavras espanholas, já sem acento — comparadas contra o texto sem acento.
+ *
+ * Nada que as duas línguas dividam. "cuanto"≠"quanto", "precio"≠"preço",
+ * "donde"≠"onde" (e `\bonde\b` não casa dentro de "donde", porque o "d" é
+ * letra). Fora `aqui`, que depois de tirar o acento vira a mesma palavra dos
+ * dois lados — por isso não está aqui.
+ */
+const SINAIS_ESPANHOL: RegExp[] = [
+  /\bhola\b/i,
+  /\bbuenas?\b/i,
+  /\bbuen(os)?\s+dias?\b/i,
+  /\bgracias\b/i,
+  /\bcuanto\b/i,
+  /\bcuesta\b/i,
+  /\bprecio\b/i,
+  /\bdonde\b/i,
+  /\bqu(iero|isiera)\b/i,
+  /\bpuedo\b/i,
+  /\busted(es)?\b/i,
+  /\bsenor(a|es)?\b/i,
+  /\bdiscul(pa|pe)\b/i,
+  /\bperdon\b/i,
+  /\btambien\b/i,
+  /\binformacion\b/i,
+  /\bcomo\s+estas?\b/i,
+  /\bque\s+tal\b/i,
+  /\bme\s+interesa\b/i,
+  /\bpor\s+favor\b/i,
+  /\bmanana\b/i,
+  /\bentrega\s+inicial\b/i,
+  /\bvoy\b/i,
+  /\bmuy\b/i,
+  /\bmis\b/i,
+  /\bhay\b/i,
+  /\bpero\b/i,
+  /\btiene\b/i,
+  /\bhacer\b/i,
+  /\bestoy\b/i,
+  /\blo\b/i,
+  // artigo espanhol seguido de palavra: "la calle", "un terreno", "una foto"
+  /\b(el|la|los|las|un|una|unos|unas)\s+[a-z]{3,}/i,
+];
+
+/**
+ * Palavras portuguesas, já sem acento.
+ *
+ * Basta UMA para o bot falar: na dúvida ele fala, porque calar um lead
+ * brasileiro custa mais do que responder um uruguaio em português.
+ */
+const SINAIS_PORTUGUES: RegExp[] = [
+  /\bvoces?\b/i,
+  /\bobrigad[oa]\b/i,
+  /\bnao\b/i,
+  /\be\b/i, // "é" e o "e" de ligação; em espanhol seria "es" e "y"
+  /\bboa\s+(tarde|noite)\b/i,
+  /\bbom\s+dia\b/i,
+  /\bquanto\b/i,
+  /\bpreco\b/i,
+  /\bonde\b/i,
+  /\bgostaria\b/i,
+  /\bvcs?\b/i,
+  /\bpra\b/i,
+  /\bmuito\b/i,
+  /\bja\b/i,
+  /\bate\b/i,
+  /\bestou\b/i,
+  /\btenho\b/i,
+  /\bfazer\b/i,
+  /\bqueria\b/i,
+  /\boi\b/i,
+  /\bola\b/i,
+  /\bsim\b/i,
+  /\bentao\b/i,
+];
+
+const algum = (texto: string, lista: RegExp[]) =>
+  lista.some((re) => re.test(texto));
+
+/**
+ * A mensagem foi escrita em espanhol?
+ *
+ * Só devolve `true` com pelo menos uma marca espanhola e NENHUMA portuguesa.
+ * Texto vazio, emoji solto ou "ok" devolvem `false` — não há sinal, e sem
+ * sinal o bot fala.
+ */
+export function pareceEspanhol(texto?: string | null): boolean {
+  const original = (texto ?? "").trim();
+  if (original.length < 3) return false;
+  if (PORTUGUES_NO_ORIGINAL.test(original)) return false;
+  const limpo = semAcento(original);
+  if (algum(limpo, SINAIS_PORTUGUES)) return false;
+  return ESPANHOL_NO_ORIGINAL.test(original) || algum(limpo, SINAIS_ESPANHOL);
+}
+
+/**
+ * A conversa inteira, não só a última mensagem.
+ *
+ * Se o lead escreveu em espanhol em QUALQUER momento, a conversa é do
+ * consultor. Senão o bot entraria no meio de uma conversa em espanhol só
+ * porque a última linha foi "ok".
+ */
+export function conversaEmEspanhol(
+  mensagemAtual?: string | null,
+  historico: Array<{ de: "cliente" | "consultor"; texto: string }> = [],
+): boolean {
+  if (pareceEspanhol(mensagemAtual)) return true;
+  // Só o que o CLIENTE escreveu conta. O consultor responder em espanhol é
+  // justamente o que a gente quer imitar — não é sinal de nada.
+  return historico.some((m) => m.de === "cliente" && pareceEspanhol(m.texto));
+}
+
+/** O motivo que vai para o log, igual em todos os fluxos. */
+export const MOTIVO_ESPANHOL =
+  "mensagem em espanhol: quem responde é o consultor";

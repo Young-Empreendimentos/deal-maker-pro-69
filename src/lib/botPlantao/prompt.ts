@@ -101,14 +101,6 @@ ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a 
 SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
 "${frase("dias_de_visita", agora)}"
 
-DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
-de lead novo, depois de valor):
-
-SE PERGUNTAREM ONDE FICA, responda exatamente:
-${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(não cadastrado: use a frase de dúvida técnica)"}
-
-SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
-"${frase("dias_de_visita", agora)}"
 
 SOBRE FINANCIAMENTO você PODE falar da modalidade, porque não tem número.
 Use estas frases exatas, sem mudar nenhuma palavra:

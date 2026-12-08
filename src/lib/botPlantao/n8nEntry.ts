@@ -26,6 +26,11 @@
 
 import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
 import {
+  pareceEspanhol,
+  conversaEmEspanhol,
+  MOTIVO_ESPANHOL,
+} from "./idioma";
+import {
   botPodeFalar,
   motivoDaJanela,
   ehAlmoco,
@@ -186,6 +191,20 @@ export function preparar(e: EntradaDoBot): Preparo {
   // "enviar === true implica estaNoAr(consultora)" — e tem teste exaustivo.
   if (!estaNoAr(e.consultora) && !ensaio) {
     return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
+  }
+
+  // ESPANHOL: o consultor assume. ✅ Elen (08/12/2026): *"trava e cala."*
+  //
+  // Vem ANTES da abertura, das frases fixas e da IA de propósito. O bot só
+  // tem texto aprovado em português; responder em português quem escreveu em
+  // espanhol é um dos jeitos mais rápidos de entregar que não é o consultor.
+  // E "cuánto cuesta" não casa com a trava de dinheiro — calando aqui, a
+  // pergunta de valor nem chega perto da IA. Ver `idioma.ts`.
+  //
+  // O ensaio NÃO pula esta: ele afrouxa o relógio, não o que o bot sabe
+  // dizer. Em ensaio isto aparece no log como calar, que é a informação útil.
+  if (conversaEmEspanhol(e.mensagemDoLead, e.historico)) {
+    return { etapa: "calar", motivo: MOTIVO_ESPANHOL };
   }
 
   const jaEnviadas = e.mensagensJaEnviadas ?? 0;
@@ -547,6 +566,9 @@ export const BotPlantao = {
   ensaiando,
   faixaDe,
   classificarPergunta,
+  pareceEspanhol,
+  conversaEmEspanhol,
+  MOTIVO_ESPANHOL,
   decidirBomDia,
   devoMandarBomDia,
   naJanelaDoBomDia,

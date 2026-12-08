@@ -122,6 +122,90 @@ motivo. Isso soma algumas dezenas de linhas por dia no log — ✅ Elen
 
 ---
 
+## 🇺🇾 Espanhol: o bot cala e o consultor assume
+
+✅ Elen (08/12/2026), depois de ver os números: *"trava e cala."*
+
+### Por que isto apareceu
+
+A pergunta foi dela: *"verifica se tem mais alguma coisa com lead novo que o
+Diego fala que não mapeamos."* Fui ler as conversas reais e achei isto:
+
+| Medida | Número |
+|---|---|
+| Contatos do Uruguai (+598) em 30 dias | **76**, 1.430 mensagens |
+| Palavra espanhola x portuguesa no que eles escrevem | **2,4x mais espanhola** |
+| Consultores com contato +598 nos 2 dias de sombra | **só o Diego** (9 de 38 decisões) |
+| Conversas abertas por lead em espanhol (30 dias) | 31 de 793 |
+
+E o Diego **responde em espanhol**, fluente — inclusive sobre documentação de
+estrangeiro: *"Necesitamos proceder de la misma manera... el acta de
+nacimiento, el CPF, el comprobante de domicilio."*
+
+### Os dois problemas que isso criava
+
+1. **O bot responderia em português** a quem escreveu em espanhol. Todo texto
+   aprovado dele é em português, e o prompt também. É dos jeitos mais rápidos
+   de a pessoa perceber que não é o consultor falando.
+2. **`"cuánto cuesta"` furava a trava de dinheiro.** `/quanto/` não casa
+   com "cuánto", então a pergunta que o bot NUNCA pode responder perdia a
+   garantia determinística e virava assunto da IA.
+
+### O conserto, e para que lado ele erra
+
+`idioma.ts` classifica por palavra (⚙️, não IA) e o motor **cala antes da
+abertura, das frases fixas e da IA**. Assim a pergunta de valor em espanhol
+nem chega perto do modelo.
+
+Os dois erros possíveis não custam igual, então a regra é **assimétrica**:
+
+- calar um lead que escrevia **português** = lead largado até de manhã. Caro.
+- falar com quem escrevia **espanhol** = resposta na língua errada. Chato, e o
+  consultor conserta de manhã.
+
+Por isso só cala com **sinal espanhol e nenhum sinal português**. Na dúvida,
+fala. O portunhol de fronteira (*"Ti sabe me dizer que data irão entregar os
+terrenos?"*, mensagem real de um +598) tem marca portuguesa e **não** cala —
+e está certo: o Diego respondeu essa em português.
+
+### ⚠️ A armadilha que custou a primeira versão
+
+`/você/` **não casa com "você,"**. O `` do JavaScript é ASCII: para ele
+"ê" não é letra, então depois de "você" vêm duas não-letras e a borda não
+existe. Toda palavra que TERMINA em acento perde o `` final **em silêncio**.
+Na primeira versão isso fazia *"Buenas, você atende sábado?"* ser classificada
+como espanhol — ou seja, calaria um lead brasileiro.
+
+O conserto foi não depender de acento: as palavras são comparadas contra o
+texto **sem acento**, e os sinais que só existem por causa do acento
+(`¿ ¡ ñ` de um lado, `ã õ ç` do outro) são olhados no texto original.
+
+### O que ele faz agora
+
+| O lead escreve | O bot |
+|---|---|
+| "Hola, cuánto cuesta el terreno?" | **cala** — *mensagem em espanhol: quem responde é o consultor* |
+| "Buenas, dónde queda?" | **cala**, mesmo motivo |
+| "Quanto custa o terreno?" | responde a frase fixa do escritório |
+| "Ti sabe me dizer que data irão entregar?" | segue o caminho normal (IA) |
+
+Sensores: `idioma.test.ts` (26 casos, as frases são mensagens **reais** de
++598) e, na conferência dos fluxos, seis casos rodados **no nó gerado** —
+três em espanhol que têm de calar pelo idioma e três em português em que a
+trava não pode nem encostar.
+
+⚠️ **No log, a trava do relógio vem antes.** De dia uma mensagem em espanhol
+aparece como *"expediente: o consultor atende"*, não como espanhol. O motivo
+do idioma só aparece dentro da janela da noite.
+
+### O que NÃO foi feito (e precisa de decisão tua)
+
+Ensinar o bot a **responder** em espanhol. Isso precisa de frases aprovadas em
+espanhol — as fixas são todas em português — e é mudança de persona, não de
+trava. Hoje ele cala, que é o seguro.
+
+---
+
 ## Antes de começar
 
 ⛔ **Esquece variável de ambiente.** Conferido na instância dela em

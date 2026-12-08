@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 14:42:28 (BRT)
+ * Gerado em: 08/12/2026, 14:57:00 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -403,6 +403,88 @@
     return reprovas.map((r) => `#${r.indice} ${r.motivo}: ${r.detalhe}`).join(" | ");
   }
 
+  // src/lib/botPlantao/idioma.ts
+  function semAcento(s) {
+    return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  }
+  var ESPANHOL_NO_ORIGINAL = /[¿¡ñ]/;
+  var PORTUGUES_NO_ORIGINAL = /[ãõç]/;
+  var SINAIS_ESPANHOL = [
+    /\bhola\b/i,
+    /\bbuenas?\b/i,
+    /\bbuen(os)?\s+dias?\b/i,
+    /\bgracias\b/i,
+    /\bcuanto\b/i,
+    /\bcuesta\b/i,
+    /\bprecio\b/i,
+    /\bdonde\b/i,
+    /\bqu(iero|isiera)\b/i,
+    /\bpuedo\b/i,
+    /\busted(es)?\b/i,
+    /\bsenor(a|es)?\b/i,
+    /\bdiscul(pa|pe)\b/i,
+    /\bperdon\b/i,
+    /\btambien\b/i,
+    /\binformacion\b/i,
+    /\bcomo\s+estas?\b/i,
+    /\bque\s+tal\b/i,
+    /\bme\s+interesa\b/i,
+    /\bpor\s+favor\b/i,
+    /\bmanana\b/i,
+    /\bentrega\s+inicial\b/i,
+    /\bvoy\b/i,
+    /\bmuy\b/i,
+    /\bmis\b/i,
+    /\bhay\b/i,
+    /\bpero\b/i,
+    /\btiene\b/i,
+    /\bhacer\b/i,
+    /\bestoy\b/i,
+    /\blo\b/i,
+    // artigo espanhol seguido de palavra: "la calle", "un terreno", "una foto"
+    /\b(el|la|los|las|un|una|unos|unas)\s+[a-z]{3,}/i
+  ];
+  var SINAIS_PORTUGUES = [
+    /\bvoces?\b/i,
+    /\bobrigad[oa]\b/i,
+    /\bnao\b/i,
+    /\be\b/i,
+    // "é" e o "e" de ligação; em espanhol seria "es" e "y"
+    /\bboa\s+(tarde|noite)\b/i,
+    /\bbom\s+dia\b/i,
+    /\bquanto\b/i,
+    /\bpreco\b/i,
+    /\bonde\b/i,
+    /\bgostaria\b/i,
+    /\bvcs?\b/i,
+    /\bpra\b/i,
+    /\bmuito\b/i,
+    /\bja\b/i,
+    /\bate\b/i,
+    /\bestou\b/i,
+    /\btenho\b/i,
+    /\bfazer\b/i,
+    /\bqueria\b/i,
+    /\boi\b/i,
+    /\bola\b/i,
+    /\bsim\b/i,
+    /\bentao\b/i
+  ];
+  var algum = (texto, lista) => lista.some((re) => re.test(texto));
+  function pareceEspanhol(texto) {
+    const original = (texto ?? "").trim();
+    if (original.length < 3) return false;
+    if (PORTUGUES_NO_ORIGINAL.test(original)) return false;
+    const limpo = semAcento(original);
+    if (algum(limpo, SINAIS_PORTUGUES)) return false;
+    return ESPANHOL_NO_ORIGINAL.test(original) || algum(limpo, SINAIS_ESPANHOL);
+  }
+  function conversaEmEspanhol(mensagemAtual, historico = []) {
+    if (pareceEspanhol(mensagemAtual)) return true;
+    return historico.some((m) => m.de === "cliente" && pareceEspanhol(m.texto));
+  }
+  var MOTIVO_ESPANHOL = "mensagem em espanhol: quem responde \xE9 o consultor";
+
   // src/lib/botPlantao/abertura.ts
   var PERSONAS = {
     luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
@@ -545,14 +627,6 @@ ${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use 
 SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
 "${frase("dias_de_visita", agora)}"
 
-DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
-de lead novo, depois de valor):
-
-SE PERGUNTAREM ONDE FICA, responda exatamente:
-${ctx.persona.ondeFica ? `"${ctx.persona.ondeFica}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
-
-SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
-"${frase("dias_de_visita", agora)}"
 
 SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
 Use estas frases exatas, sem mudar nenhuma palavra:
@@ -816,6 +890,9 @@ Escreva a pr\xF3xima mensagem.`;
     if (!estaNoAr(e.consultora) && !ensaio) {
       return { etapa: "calar", motivo: foraDoPiloto(e.consultora) };
     }
+    if (conversaEmEspanhol(e.mensagemDoLead, e.historico)) {
+      return { etapa: "calar", motivo: MOTIVO_ESPANHOL };
+    }
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
     if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
       return {
@@ -1037,6 +1114,9 @@ Escreva a pr\xF3xima mensagem.`;
     ensaiando,
     faixaDe,
     classificarPergunta,
+    pareceEspanhol,
+    conversaEmEspanhol,
+    MOTIVO_ESPANHOL,
     decidirBomDia,
     devoMandarBomDia,
     naJanelaDoBomDia,

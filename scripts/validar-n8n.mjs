@@ -988,6 +988,50 @@ for (const arquivo of ARQUIVOS) {
     ((r2[0].json.acao === "calar" || r2[0].json.etapa === "calar") ? ok : erro)(
       "cala quando a consultora já respondeu",
     );
+
+    // ESPANHOL: o consultor assume. ✅ Elen (08/12/2026): "trava e cala".
+    //
+    // Conferido no NÓ GERADO, não só no motor: o bot só tem frase aprovada
+    // em português, e "cuánto cuesta" nem casa com a trava de dinheiro.
+    // O par português embaixo é o que impede o conserto de virar outro
+    // problema — calar lead brasileiro custa mais que responder torto.
+    const emEspanhol = [
+      ["Hola, cuánto cuesta el terreno?", true],
+      ["Diego buen día, me interesa", true],
+      ["Muchas gracias y disculpa la molestia", true],
+      ["Quanto custa o terreno?", false],
+      ["Ti sabe me dizer que data irão entregar os terrenos?", false],
+      ["Oi não conheço", false],
+    ];
+    for (const [texto, deveCalar] of emEspanhol) {
+      try {
+        const ent = rodarCodeNode(normalizar.parameters.jsCode, {
+          json: { body: { ...PAYLOAD_CHATWOOT, content: texto } },
+        })[0].json;
+        const rr = rodarCodeNode(decisor.parameters.jsCode, {
+          json: { ja_respondeu: false, ja_enviadas: 1 },
+          porNo: { "Normalizar entrada": ent },
+          agora: "2026-12-03T23:00:00Z", // 20h BRT, dentro da janela
+        })[0].json;
+        // O que se mede aqui é a trava do IDIOMA, não "calou ou não".
+        // A fase 1 cala em português também, por não ter IA ("conversa em
+        // andamento") — e isso é certo. Confundir os dois fazia o sensor
+        // acusar a fase 1 de um defeito que ela não tem.
+        const porEspanhol = /espanhol/i.test(rr.motivo || "");
+        const certo = porEspanhol === deveCalar;
+        (certo ? ok : erro)(
+          `${deveCalar ? "espanhol" : "português"}: ${JSON.stringify(texto.slice(0, 34))} -> ` +
+            `${porEspanhol ? "cala pelo idioma" : "a trava do idioma não entra"}` +
+            `${certo ? "" : " (ERRADO: motivo=" + rr.motivo + ")"}`,
+        );
+        if (deveCalar) {
+          const falou = Array.isArray(rr.mensagens) && rr.mensagens.length > 0;
+          (!falou ? ok : erro)("  e não escreveu nada: " + rr.mensagens);
+        }
+      } catch (e) {
+        erro(`espanhol (${texto.slice(0, 20)}) estourou: ${e.message}`);
+      }
+    }
   } catch (e) {
     erro(`"${decisor?.name}" estourou: ${e.message}`);
   }
