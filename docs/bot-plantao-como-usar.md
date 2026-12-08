@@ -122,9 +122,16 @@ motivo. Isso soma algumas dezenas de linhas por dia no log — ✅ Elen
 
 ---
 
-## 🇺🇾 Espanhol: o bot cala e o consultor assume
+## 🇺🇾 Espanhol: o bot responde, em espanhol
 
-✅ Elen (08/12/2026), depois de ver os números: *"trava e cala."*
+Três decisões da Elen no mesmo dia (08/12/2026), nesta ordem:
+
+1. *"trava e cala."*
+2. *"mas é só traduzir o que a IA fala em português, falar em espanhol se for cliente."*
+3. e, depois de ver que a rede de proteção não enxergava espanhol: *"ligar hoje."*
+
+**No ar desde 08/12/2026, 15h47.** Calar foi o estado seguro enquanto a trava
+de conteúdo só conhecia palavra portuguesa. Hoje ela conhece as duas.
 
 ### Por que isto apareceu
 
@@ -137,42 +144,96 @@ Diego fala que não mapeamos."* Fui ler as conversas reais e achei isto:
 | Palavra espanhola x portuguesa no que eles escrevem | **2,4x mais espanhola** |
 | Consultores com contato +598 nos 2 dias de sombra | **só o Diego** (9 de 38 decisões) |
 | Conversas abertas por lead em espanhol (30 dias) | 31 de 793 |
+| Primeiras mensagens de +598 que são formulário do Meta (90 dias) | **42 de 146**, e 40 delas trazem "hola" |
 
 E o Diego **responde em espanhol**, fluente — inclusive sobre documentação de
 estrangeiro: *"Necesitamos proceder de la misma manera... el acta de
 nacimiento, el CPF, el comprobante de domicilio."*
 
-### Os dois problemas que isso criava
+### ⚠️ O buraco que quase passou: a trava era toda em português
 
-1. **O bot responderia em português** a quem escreveu em espanhol. Todo texto
-   aprovado dele é em português, e o prompt também. É dos jeitos mais rápidos
-   de a pessoa perceber que não é o consultor falando.
-2. **`"cuánto cuesta"` furava a trava de dinheiro.** `/quanto/` não casa
-   com "cuánto", então a pergunta que o bot NUNCA pode responder perdia a
-   garantia determinística e virava assunto da IA.
+Antes de ligar, as frases proibidas foram escritas **em espanhol** e passadas
+pelo `validar()` de verdade. **Doze passaram. Todas.**
 
-### O conserto, e para que lado ele erra
+```
+PASSOU  El precio del terreno es muy bueno
+PASSOU  La cuota mensual queda baja
+PASSOU  Te puedo hacer una simulación ahora mismo
+PASSOU  Tenemos un descuento especial para ti
+PASSOU  Te reservo el terreno hasta mañana
+PASSOU  El plazo de la obra es corto
+PASSOU  No dudes en preguntarme lo que quieras
+```
 
-`idioma.ts` classifica por palavra (⚙️, não IA) e o motor **cala antes da
-abertura, das frases fixas e da IA**. Assim a pergunta de valor em espanhol
-nem chega perto do modelo.
+Em português cada uma dessas bate numa lista de `estilo.ts`. Em espanhol
+nenhuma batia: *precio* ≠ *preço*, *descuento* ≠ *desconto*, *simulación* não
+casa com o regex de "simular", e a lista de reserva pegava
+*reserva/reservar/reservado* mas não *reservo*.
 
-Os dois erros possíveis não custam igual, então a regra é **assimétrica**:
+**É o defeito de sempre: falha calada, com o fluxo terminando verde.** Por
+isso o espanhol não é "traduzir as frases" — é traduzir a rede inteira.
 
-- calar um lead que escrevia **português** = lead largado até de manhã. Caro.
-- falar com quem escrevia **espanhol** = resposta na língua errada. Chato, e o
-  consultor conserta de manhã.
+### O que fala espanhol
 
-Por isso só cala com **sinal espanhol e nenhum sinal português**. Na dúvida,
-fala. O portunhol de fronteira (*"Ti sabe me dizer que data irão entregar os
-terrenos?"*, mensagem real de um +598) tem marca portuguesa e **não** cala —
-e está certo: o Diego respondeu essa em português.
+As 11 frases aprovadas, a abertura, a saudação, o "onde fica", a confirmação
+de visita, o recuo de quando a IA erra, o prompt da IA e o bom dia das 7h45.
+Registro de fronteira: **"tú"** (nunca *usted*), **loteo** (nunca
+*loteamiento*), **barrio**.
+
+| O lead escreve | O bot responde |
+|---|---|
+| "Hola, me interesa el terreno" | *Buenas noches, ¿cómo estás?* + *Soy Diego, recibí tu registro de interés en los terrenos del loteo…* |
+| "¿Cuánto cuesta el terreno?" | *La simulación exacta solo la puedo hacer en el sistema de la oficina…* |
+| "Puedo el jueves a las 10" | *¡Perfecto! Queda agendado para el jueves a las 10:00, te espero en el loteo 😊* |
+| às 7h45 do dia seguinte | *¡Buen día, Juan! 😃* |
+| "Quanto custa o terreno?" | continua tudo em português |
+
+### O que barra em espanhol
+
+- **`estilo.ts`** — `DINHEIRO`, `ASSUNTO_PROIBIDO` e `FRASE_DE_IA` ganharam as
+  palavras espanholas. Ficam **sempre ligadas, nos dois idiomas**: mensagem em
+  português não contém "descuento", então não custa nada, e assim não existe
+  jeito de esquecer de ligar a rede.
+- **A palavra de dia.** Em espanhol **"mañana" é amanhã E manhã**. Às 7h
+  *"mañana te mando"* está errado (o escritório abre hoje) e *"hoy por la
+  mañana"* está certo; às 23h é o contrário. Quem separa os dois é o "la" na
+  frente — daí o `(?<!la\s)` na trava.
+- **`pergunta.ts`**, achado pelo teste de ponta a ponta: *"cuánto cuesta"*
+  caía em `outra` e ia para a IA em vez de bater na desculpa do escritório.
+
+### O formulário do Meta é em português — mesmo para o uruguaio
+
+O lead que clica no anúncio chega assim:
+
+```
+¡Hola! Completé el formulario y me gustaría obtener más información…
+
+Qual é a sua renda familiar mensal aproximada?: 5 a 10 mil reais
+Full name: Ana Paula …
+Quanto você pode pagar de entrada hoje?: Sem entrada
+```
+
+A primeira linha é da pessoa. O resto é formulário **nosso**, em português,
+com "qual", "quanto" e "você" — então a conta de sinais dava **português**
+para quem escreveu "¡Hola!". São **42 das 146** primeiras mensagens de +598
+em 90 dias, quase um terço, logo na mensagem em que o bot abre a conversa.
+Agora só conta o que a pessoa escreveu antes do formulário.
+
+### Para que lado isto erra
+
+Quem decide a língua é **o que o cliente escreveu, nunca o DDI** — tem
+uruguaio que escreve português e brasileiro que escreve espanhol. A regra
+continua **assimétrica**: só vira espanhol com sinal espanhol e **nenhum**
+sinal português. Na dúvida, português. O portunhol de fronteira (*"Ti sabe me
+dizer que data irão entregar os terrenos?"*, mensagem real de um +598) tem
+marca portuguesa e segue em português — e está certo: o Diego respondeu essa
+em português.
 
 ### ⚠️ A armadilha que custou a primeira versão
 
-`/você/` **não casa com "você,"**. O `` do JavaScript é ASCII: para ele
+`/\bvocê\b/` **não casa com "você,"**. O `\b` do JavaScript é ASCII: para ele
 "ê" não é letra, então depois de "você" vêm duas não-letras e a borda não
-existe. Toda palavra que TERMINA em acento perde o `` final **em silêncio**.
+existe. Toda palavra que TERMINA em acento perde o `\b` final **em silêncio**.
 Na primeira versão isso fazia *"Buenas, você atende sábado?"* ser classificada
 como espanhol — ou seja, calaria um lead brasileiro.
 
@@ -180,19 +241,33 @@ O conserto foi não depender de acento: as palavras são comparadas contra o
 texto **sem acento**, e os sinais que só existem por causa do acento
 (`¿ ¡ ñ` de um lado, `ã õ ç` do outro) são olhados no texto original.
 
-### O que ele faz agora
+### No banco
 
-| O lead escreve | O bot |
+`crm.bot_plantao_followup_manha()` passou a devolver **`ultima_do_cliente`**,
+para o bom dia das 7h45 saber a língua da conversa da noite — sem isso o bot
+falaria espanhol o plantão inteiro e *"Bom dia!"* às 7h45.
+
+⚠️ **O `drop function` levou junto o ACL** e a função voltou aberta para
+`PUBLIC`. Os grants foram restaurados iguais aos das irmãs
+(`bot_plantao_estado`, `bot_plantao_leads_novos`): só `postgres` e
+`service_role`. **Toda vez que uma função for recriada com `drop`, conferir o
+`proacl` depois.**
+
+### Sensores
+
+| Onde | O que mede |
 |---|---|
-| "Hola, cuánto cuesta el terreno?" | **cala** — *mensagem em espanhol: quem responde é o consultor* |
-| "Buenas, dónde queda?" | **cala**, mesmo motivo |
-| "Quanto custa o terreno?" | responde a frase fixa do escritório |
-| "Ti sabe me dizer que data irão entregar?" | segue o caminho normal (IA) |
+| `espanhol.test.ts` | 45 casos: 18 frases proibidas em espanhol que têm de ser barradas, as 11 frases aprovadas passando em todo momento do relógio, o par "mañana"/"hoy por la mañana", e o motor de ponta a ponta (abertura, valor, prompt, recuo, visita, bom dia) |
+| `idioma.test.ts` | 30 casos, com mensagens **reais** de +598, incluindo o formulário do Meta |
+| `validar-n8n.mjs` | 6 casos rodados **no nó gerado**, provando a língua pela palavra que só existe numa das versões ("oficina" x "escritório"), + a trava velha de calar não pode ter sobrado |
+| `npm run bot:tipos` | **novo.** O `tsc` do projeto inteiro nunca serviu de sensor porque o `types.ts` gerado do Supabase está quebrado e enche a saída de erro. Apontado só para a pasta do bot, achou dois erros de tipo reais que estavam lá há meses |
 
-Sensores: `idioma.test.ts` (26 casos, as frases são mensagens **reais** de
-+598) e, na conferência dos fluxos, seis casos rodados **no nó gerado** —
-três em espanhol que têm de calar pelo idioma e três em português em que a
-trava não pode nem encostar.
+### Como voltar atrás
+
+Produção é **gerada** (R8), então o rollback é gerar a versão anterior e
+republicar: `git checkout 2b39eb2 -- src/lib/botPlantao scripts`, depois
+`npm run bot:check` e colar os três fluxos de novo. Os três flows tiveram só
+o **código** trocado — mesma quantidade de nós, mesmas credenciais nó a nó.
 
 ⚠️ **No log, a trava do relógio vem antes.** De dia uma mensagem em espanhol
 aparece como *"expediente: o consultor atende"*, não como espanhol. O motivo
