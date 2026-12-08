@@ -222,7 +222,7 @@ describe("⚙️ o bom dia das 7h45 não quebra a língua", () => {
   it("falou português, recebe 'Bom dia!'", () => {
     const d = decidirBomDia({
       consultora: "diego",
-      telefone: "+5551999940799",
+      telefone: "+5553999000001",
       nomeCliente: "Maria",
       ultimaDoCliente: "Bom dia, vi o anúncio",
       minutosDesdeUltimaDoBot: 600,
