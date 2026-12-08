@@ -489,6 +489,7 @@ export interface EntradaDoBomDia extends EstadoDoFollowUp {
   telefone?: string;
   nomeCliente?: string;
   modoSombra?: boolean;
+  ensaio?: boolean;
   agoraISO?: string;
 }
 

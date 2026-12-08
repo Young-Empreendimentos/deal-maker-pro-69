@@ -107,6 +107,16 @@ function objetoDoN8n() {
   return falso;
 }
 
+/** Le "modoSombra: true" / "ensaio: false" sem regex. */
+function valorDe(linha, chave) {
+  const i = linha.indexOf(chave);
+  if (i < 0) return null;
+  const resto = linha.slice(i + chave.length).trim();
+  if (resto.indexOf("true") === 0) return "true";
+  if (resto.indexOf("false") === 0) return "false";
+  return null;
+}
+
 function rodarCodeNode(jsCode, { json, itens, porNo = {}, env = {}, agora }) {
   const RelogioReal = Date;
   const Congelado = agora
@@ -177,6 +187,47 @@ for (const arquivo of ARQUIVOS) {
     }
   }
   if (!ligacoesRuins) ok("todas as ligações apontam para nós existentes");
+
+  const estados = { sombra: new Set(), ensaio: new Set() };
+  /* ------------------------------------------------------------------ *
+   * ⚠️ NENHUM NÓ PODE CRAVAR O INTERRUPTOR.
+   *
+   * Pego em 08/12/2026, na hora de soltar o bot: o nó "Decidir bom dia"
+   * tinha `modoSombra: true` escrito à mão, enquanto os outros três liam
+   * a constante do gerador. Desligar a sombra não o alcançava: ele
+   * decidiria, gravaria "sombra" no log e NÃO MANDARIA NADA — para
+   * sempre, com o fluxo verde. Nunca apareceu porque o bom dia nunca
+   * rodou numa manhã de verdade.
+   *
+   * A sombra e o ensaio têm UMA fonte só: as constantes do build.
+   * ------------------------------------------------------------------ */
+  for (const n of wf.nodes.filter((x) => typeof x.parameters?.jsCode === "string")) {
+    const js = n.parameters.jsCode;
+    // Sem contrabarra de proposito: ela ja se perdeu tres vezes hoje no
+    // caminho ate o disco, e um regex quebrado aqui derruba a conferencia.
+    const QUEBRA = String.fromCharCode(10);
+    const linhas = js.split(QUEBRA).filter((l) => l.indexOf("modoSombra:") >= 0 || l.indexOf("ensaio:") >= 0);
+    // Depois do build as duas formas viram literais, entao nao da para
+    // distinguir pelo texto. O que da para exigir e COERENCIA: todos os
+    // nos do mesmo fluxo tem que dizer a mesma coisa.
+    for (const l of linhas) {
+      const sombra = valorDe(l, "modoSombra:");
+      const ens = valorDe(l, "ensaio:");
+      if (sombra) estados.sombra.add(sombra + " @ " + n.name);
+      if (ens) estados.ensaio.add(ens + " @ " + n.name);
+    }
+  }
+  {
+    const valores = (set) => new Set([...set].map((x) => x.split(" @ ")[0]));
+    const vs = valores(estados.sombra);
+    const ve = valores(estados.ensaio);
+    (vs.size <= 1 ? ok : erro)(
+      "a sombra é a mesma em todos os nós: " + [...estados.sombra].join(" | "),
+    );
+    (ve.size <= 1 ? ok : erro)(
+      "o ensaio é o mesmo em todos os nós: " + [...estados.ensaio].join(" | "),
+    );
+  }
 
   // nós alcançáveis a partir do webhook
   const inicio = wf.nodes.find(
@@ -421,6 +472,19 @@ for (const arquivo of ARQUIVOS) {
   // --- fluxo do bom dia das 7h45: confere o seu próprio caminho ---
   const decidirBd = codeNodes.find((n) => n.name === "Decidir bom dia");
   if (decidirBd) {
+    // O bom dia tem as MESMAS chaves que os outros nos, e ja nasceu uma vez
+    // com "modoSombra: true" cravado na mao enquanto o resto estava desligado.
+    // Entao a conferencia le o estado do proprio codigo, em vez de exigir sombra.
+    const codigoBd = decidirBd.parameters.jsCode;
+    const ENSAIO_BD = codigoBd.includes("ensaio: true");
+    const SOMBRA_BD = codigoBd.includes("modoSombra: true");
+    console.log(
+      `   · ensaio ${ENSAIO_BD ? "LIGADO" : "desligado"}, ` +
+        `sombra ${SOMBRA_BD ? "LIGADA" : "DESLIGADA"}`,
+    );
+    (!ENSAIO_BD || SOMBRA_BD ? ok : erro)(
+      "  ensaio sem sombra seria o bot falando de verdade com gente de fora",
+    );
     const MANHA = "2026-12-03T10:45:00Z"; // 7h45 BRT, quinta
     const casos = [
       ["não respondeu o plantão todo, 7h45", { ...PENDENTE }, MANHA, true],
@@ -440,7 +504,13 @@ for (const arquivo of ARQUIVOS) {
             (falou ? "" : ` [${j.motivo || ""}]`),
         );
         if (falou && deveFalar) {
-          (j.enviar === false ? ok : erro)("  modo sombra: enviar = false");
+          (j.modoSombra === SOMBRA_BD ? ok : erro)(
+            "  a decisão diz a verdade sobre a sombra: " + j.modoSombra,
+          );
+          const deveSairBd = !SOMBRA_BD && !ENSAIO_BD;
+          (j.enviar === deveSairBd ? ok : erro)(
+            "  enviar = " + j.enviar + (deveSairBd ? " (SAI DE VERDADE)" : " (preso)"),
+          );
           (j.origem === "bom_dia" ? ok : erro)(`  origem gravada: ${j.origem}`);
           (j.instancia === "Diego" ? ok : erro)(`  instância Evolution: ${j.instancia}`);
           console.log(`     > ${j.mensagens.join("\n     > ")}`);
@@ -572,24 +642,41 @@ for (const arquivo of ARQUIVOS) {
     ];
     for (const [nome, lead, agora, deveFalar] of casos) {
       try {
-        const j = rodarCodeNode(decidirOut.parameters.jsCode, { json: lead, agora })[0].json;
+        const saida = rodarCodeNode(decidirOut.parameters.jsCode, { json: lead, agora });
+        // A trava de janela devolve ZERO itens. Nao decidir e a forma mais
+        // forte de calar: nem linha de log ela gera — e e isso que impede
+        // o lead de ser queimado durante o expediente.
+        if (saida.length === 0) {
+          (deveFalar === false ? ok : erro)(
+            nome + " -> a rodada nem decide (trava de janela)" +
+              (deveFalar ? " (ERRADO)" : ""),
+          );
+          continue;
+        }
+        const j = saida[0].json;
         const falou = Array.isArray(j.mensagens) && j.mensagens.length > 0;
         (falou === deveFalar ? ok : erro)(
           `${nome} -> ${falou ? "fala" : "cala"}${falou === deveFalar ? "" : " (ERRADO)"}` +
             (falou ? "" : ` [${j.motivo || ""}]`),
         );
-        // A linha do log precisa dizer que foi sombra — inclusive quando
-        // cala. Sem isto a gravacao sai com modo_sombra = false e a Elen
-        // le o ensaio como se fosse envio de verdade.
-        (j.modoSombra === true ? ok : erro)(
-          `  ${nome}: a linha do log marca sombra (veio ${j.modoSombra})`,
+        // A linha do log precisa dizer a VERDADE sobre a sombra, inclusive
+        // quando cala. Se mentir, a Elen le sombra como envio de verdade —
+        // ou envio de verdade como sombra. As duas leituras sao ruins.
+        (j.modoSombra === SOMBRA_LIGADA ? ok : erro)(
+          "  " + nome + ": o log diz a verdade sobre a sombra (" + j.modoSombra + ")",
         );
         // Falando ou calando, em ensaio nada pode sair. Nem de dia.
         if (ENSAIO_LIGADO && j.enviar !== false) {
           erro(`${nome}: ENSAIO com enviar=${j.enviar} — ia mandar de verdade!`);
         }
         if (falou && deveFalar) {
-          (j.enviar === false ? ok : erro)("  não envia: enviar = false");
+          // 🔴 Com sombra e ensaio DESLIGADOS isto sai de verdade. O certo
+          // deixou de ser "enviar = false" e passou a ser "enviar reflete
+          // os interruptores".
+          const deveSair = !SOMBRA_LIGADA && !ENSAIO_LIGADO;
+          (j.enviar === deveSair ? ok : erro)(
+            "  enviar = " + j.enviar + (deveSair ? " (SAI DE VERDADE)" : " (preso)"),
+          );
           (j.instancia === "Diego" ? ok : erro)(`  instância Evolution: ${j.instancia}`);
           console.log(`     > ${j.mensagens.join("\n     > ")}`);
         }
@@ -620,8 +707,8 @@ for (const arquivo of ARQUIVOS) {
       (rodada.every((l) => fones.includes(l.telefone)) ? ok : erro)(
         `  nenhum lead some pelo caminho (${fones.join(", ")})`,
       );
-      (sai.every((i) => i.json.modoSombra === true) ? ok : erro)(
-        "  toda decisão da rodada marca a sombra",
+      (sai.every((i) => i.json.modoSombra === SOMBRA_LIGADA) ? ok : erro)(
+        "  toda decisão da rodada diz a verdade sobre a sombra (" + SOMBRA_LIGADA + ")",
       );
       const iaEnviar = sai.filter((i) => i.json.enviar === true);
       if (ENSAIO_LIGADO) {
@@ -671,7 +758,11 @@ for (const arquivo of ARQUIVOS) {
       [j.nomeCliente === "Jeferson", "pega o nome do cliente"],
       [j.conversationId === 1877, "pega o conversation_id do Chatwoot"],
       [j.referralDoMeta === true, "detecta o referral do anúncio"],
-      [j.modoSombra === true, "MODO SOMBRA ligado"],
+      // O campo precisa EXISTIR e ser booleano: e ele que a Elen le no log
+      // para saber se aquilo saiu de verdade. Se vier undefined, a linha
+      // grava false e sombra vira "envio" aos olhos de quem le.
+      [typeof j.modoSombra === "boolean", "o log carrega o estado da sombra (" + j.modoSombra + ")"],
+      [typeof j.ensaio === "boolean", "o log carrega o estado do ensaio (" + j.ensaio + ")"],
     ];
     for (const [passou, msg] of confere) (passou ? ok : erro)(msg);
   } catch (e) {
@@ -717,7 +808,13 @@ for (const arquivo of ARQUIVOS) {
     const temMensagem = Array.isArray(j.mensagens) && j.mensagens.length > 0;
     (temMensagem ? ok : erro)(`"${decisor.name}" produz mensagem`);
     if (temMensagem) {
-      (j.enviar === false ? ok : erro)("em modo sombra, enviar = false");
+      // 🔴 Diego, de noite, com os dois interruptores desligados: ISTO SAI.
+      // A conferencia deixou de exigir silencio e passou a exigir que o
+      // envio case com os interruptores — nem mudo demais, nem solto demais.
+      const deveSair = !SOMBRA_AQUI && !ENSAIO_AQUI;
+      (j.enviar === deveSair ? ok : erro)(
+        "diego de noite: enviar = " + j.enviar + (deveSair ? " (SAI DE VERDADE)" : " (preso)"),
+      );
       const semPerguntaRepetida = !j.mensagens.join(" ").includes("chegou até nós através");
       (semPerguntaRepetida ? ok : erro)("não repete a pergunta do anúncio");
       console.log(`     > ${j.mensagens.join("\n     > ")}`);

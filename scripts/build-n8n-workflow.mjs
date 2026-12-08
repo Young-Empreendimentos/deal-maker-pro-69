@@ -116,8 +116,24 @@ const http = (nome, parameters, pos) => {
  * ordem — tirar a sombra sem tirar o ensaio deixaria o bot falando de dia.
  * A conferência trava se isso acontecer.
  * ------------------------------------------------------------------ */
-const ENSAIO = true;
-const MODO_SOMBRA = true;
+/* ------------------------------------------------------------------ *
+ * 🔴 NO AR DE VERDADE — 08/12/2026.
+ *
+ * ✅ Elen: *"vamos ativar hj de noite para o diego, a partir das 18h."*
+ *
+ * Os dois interruptores desligados: o bot FALA, no nome do Diego, dentro
+ * da janela dele (18h-8h, almoco 12h-13h30, domingo o dia todo). Fora da
+ * janela e fora do piloto continua calando — isso nao depende daqui.
+ *
+ * A ordem importa, e foi respeitada: ENSAIO cai primeiro. O estado
+ * proibido e ensaio LIGADO com sombra DESLIGADA, porque ai o bot falaria
+ * no meio do expediente, por cima do consultor. A conferencia trava se
+ * isso acontecer.
+ *
+ * PARA CALAR O BOT NA HORA: MODO_SOMBRA = true aqui, rebuild e publicar.
+ * ------------------------------------------------------------------ */
+const ENSAIO = false;
+const MODO_SOMBRA = false;
 
 /* ------------------------------------------------------------------ *
  * ⚠️ LER O ESTADO — a prova de que "verde" nao quer dizer "funcionou".
@@ -448,13 +464,17 @@ const d = BotPlantao.decidirBomDia({
   leadRespondeu: l.lead_respondeu === true,
   jaMandouBomDia: l.ja_mandou_bom_dia === true,
   minutosDesdeUltimaDoBot: Number(l.minutos_desde_ultima_do_bot),
-  // MODO SOMBRA: em true decide mas NAO envia. Comece assim.
-  modoSombra: true,
+  // ⚠️ ISTO ESTAVA CRAVADO EM true. Os outros tres fluxos liam o
+  // interruptor; este nao. Resultado: o bom dia das 7h45 decidiria,
+  // gravaria "sombra" no log e NAO MANDARIA NADA — para sempre, com o
+  // fluxo verde. Nunca apareceu porque ele nunca rodou numa manha real.
+  modoSombra: ${MODO_SOMBRA},
+  ensaio: ${ENSAIO},
 });
 
 const p = BotPlantao.PERSONAS[l.consultora] || {};
 saida.push({ json: { ...l, instancia: p.instancia, conversationId: l.conversation_id,
-                  ...d, modoSombra: true } });
+                  ...d, modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } });
 }
 
 return saida;`;
