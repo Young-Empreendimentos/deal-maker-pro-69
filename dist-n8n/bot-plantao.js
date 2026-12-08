@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 07/12/2026, 09:59:09 (BRT)
+ * Gerado em: 08/12/2026, 09:01:46 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -49,6 +49,7 @@ var BotPlantao = (() => {
     concluir: () => concluir,
     decidirBomDia: () => decidirBomDia,
     decidirSemIA: () => decidirSemIA,
+    ensaiando: () => ensaiando,
     preparar: () => preparar
   });
 
@@ -731,12 +732,16 @@ Escreva a pr\xF3xima mensagem.`;
 
   // src/lib/botPlantao/n8nEntry.ts
   var LIMITE_MENSAGENS_POR_CONVERSA = 6;
+  function ensaiando(e) {
+    return e.ensaio === true && e.modoSombra === true;
+  }
   function foraDoPiloto(consultora) {
     return `${consultora} ainda n\xE3o est\xE1 no ar (no ar: ${NO_AR.join(", ")})`;
   }
   function preparar(e) {
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
-    if (!botPodeFalar(agora)) {
+    const ensaio = ensaiando(e);
+    if (!ensaio && !botPodeFalar(agora)) {
       return { etapa: "calar", motivo: motivoDaJanela(agora) };
     }
     if (e.consultoraJaRespondeu) {
@@ -759,7 +764,7 @@ Escreva a pr\xF3xima mensagem.`;
     if (jaEnviadas === 0) {
       if (!e.mensagemDoLead) {
         const av = podeChamarLead(e.minutosDesdeCadastro ?? Infinity, agora);
-        if (!av.pode) return { etapa: "calar", motivo: av.motivo };
+        if (!av.pode && !ensaio) return { etapa: "calar", motivo: av.motivo };
       }
       const mensagens = aberturaAdaptativa(persona, {
         nomeCliente: e.nomeCliente,
@@ -914,14 +919,16 @@ Escreva a pr\xF3xima mensagem.`;
   function montar(e, mensagens, origem) {
     const atrasoSeg = atrasoDeRespostaSeg();
     const sombra = e.modoSombra === true;
+    const ensaio = e.ensaio === true;
+    const mudo = sombra || ensaio;
     return {
       acao: "enviar",
-      enviar: !sombra,
+      enviar: !mudo,
       mensagens,
       atrasoSeg,
       atrasosEntreSeg: mensagens.slice(0, -1).map(atrasoEntreMensagensSeg),
       origem,
-      log: `${sombra ? "SOMBRA" : "ENVIA"} (${origem}) apos ${Math.round(atrasoSeg / 60)}min: ` + mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> ")
+      log: `${ensaio ? "ENSAIO" : sombra ? "SOMBRA" : "ENVIA"} (${origem}) apos ${Math.round(atrasoSeg / 60)}min: ` + mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> ")
     };
   }
   function decidirBomDia(e) {
@@ -955,6 +962,7 @@ Escreva a pr\xF3xima mensagem.`;
     veioDeAnuncio,
     podeIniciarConversa,
     podeChamarLead,
+    ensaiando,
     faixaDe,
     classificarPergunta,
     decidirBomDia,

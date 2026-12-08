@@ -254,6 +254,25 @@ return leads
   .slice(0, 20) // teto por rodada, para não disparar em rajada
   .map(l => ({ json: l }));`;
 
+/* ------------------------------------------------------------------ *
+ * ⚠️ ENSAIO — a única coisa aqui que afrouxa uma regra.
+ *
+ * ✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o
+ * horário, assim conseguimos controlar hj o dia todo, ver o que ela faria
+ * e ativar a noite."*
+ *
+ * Em true o motor decide IGNORANDO o relógio: de dia dá para ver o que ele
+ * faria de noite, com lead de verdade, e nada sai. O motor tem duas travas
+ * (ver `ensaiando` e `montar` em n8nEntry.ts): o ensaio só vale junto com a
+ * sombra, e sozinho já força `enviar: false`.
+ *
+ * PARA SOLTAR DE VERDADE: põe false aqui E false no MODO_SOMBRA. Nesta
+ * ordem — tirar a sombra sem tirar o ensaio deixaria o bot falando de dia.
+ * A conferência trava se isso acontecer.
+ * ------------------------------------------------------------------ */
+const ENSAIO = true;
+const MODO_SOMBRA = true;
+
 const DECIDIR_OUTBOUND = `// Decide se puxa conversa com um lead que nunca escreveu.
 ${BLOCO}
 
@@ -275,12 +294,14 @@ const d = BotPlantao.decidirSemIA({
   consultoraJaRespondeu: false, // a função SQL já garantiu que ninguém falou
   mensagensJaEnviadas: 0,
   // ⚠️ MODO SOMBRA: em true decide mas NÃO envia. Comece assim.
-  modoSombra: true,
+  modoSombra: ${MODO_SOMBRA},
+  // ⚠️ ENSAIO: em true decide ignorando o relógio, e nunca envia.
+  ensaio: ${ENSAIO},
 });
 
 const p = BotPlantao.PERSONAS[consultora];
 return [{ json: { ...l, consultora, instancia: p.instancia, ...d,
-                  modoSombra: true } }];`;
+                  modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } }];`;
 
 const ESCOLHER_PENDENTE = `// Um item por contato pendente. Vem de crm.bot_plantao_followup_manha().
 const linhas = Array.isArray($json) ? $json : ($json.leads || [$json]);

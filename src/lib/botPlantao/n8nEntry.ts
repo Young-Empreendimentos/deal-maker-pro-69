@@ -85,6 +85,22 @@ export interface EntradaDoBot {
   /** ⚠️ true = NÃO envia nada, só grava o que teria mandado. */
   modoSombra?: boolean;
   /**
+   * ⚠️ ENSAIO: decide IGNORANDO o relógio, para dar para ver de dia o que
+   * ele faria de noite.
+   *
+   * ✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o
+   * horário, assim conseguimos controlar hj o dia todo, ver o que ela
+   * faria e ativar a noite."*
+   *
+   * Duas travas, porque isto é a única coisa no bot que afrouxa uma regra:
+   *  - só vale junto com `modoSombra` (ver `ensaiando`);
+   *  - e, valendo ou não, `ensaio: true` já força `enviar: false`.
+   *
+   * Ou seja: não existe combinação de flags em que o ensaio mande
+   * mensagem. Soltar o bot é tirar o ensaio, nunca o contrário.
+   */
+  ensaio?: boolean;
+  /**
    * Para quem vai o aviso de visita. Em branco, usa o e-mail da persona —
    * que é o caso normal: um fluxo só, e cada consultor recebe o seu.
    */
@@ -129,14 +145,27 @@ export interface Decisao {
  * Fica explícito de propósito: lendo o log dá para saber que o bot calou
  * porque é piloto, não porque deu errado.
  */
+/**
+ * Estamos em ensaio? Só se a sombra estiver ligada junto.
+ *
+ * `ensaio` sozinho NÃO vale: quem esquecer a sombra não afrouxa o relógio,
+ * ele só perde o ensaio. O erro cai para o lado seguro.
+ */
+export function ensaiando(e: { ensaio?: boolean; modoSombra?: boolean }): boolean {
+  return e.ensaio === true && e.modoSombra === true;
+}
+
 function foraDoPiloto(consultora: string): string {
   return `${consultora} ainda não está no ar (no ar: ${NO_AR.join(", ")})`;
 }
 
 export function preparar(e: EntradaDoBot): Preparo {
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
+  const ensaio = ensaiando(e);
 
-  if (!botPodeFalar(agora)) {
+  // O ensaio pula SÓ o relógio. Piloto, persona, limite e o resto
+  // continuam valendo iguais — senão não seria ensaio, seria outro bot.
+  if (!ensaio && !botPodeFalar(agora)) {
     return { etapa: "calar", motivo: motivoDaJanela(agora) };
   }
   if (e.consultoraJaRespondeu) {
@@ -163,7 +192,7 @@ export function preparar(e: EntradaDoBot): Preparo {
     // Sem mensagem do lead = o bot está PUXANDO conversa (outbound).
     if (!e.mensagemDoLead) {
       const av = podeChamarLead(e.minutosDesdeCadastro ?? Infinity, agora);
-      if (!av.pode) return { etapa: "calar", motivo: av.motivo };
+      if (!av.pode && !ensaio) return { etapa: "calar", motivo: av.motivo };
     }
     const mensagens = aberturaAdaptativa(persona, {
       nomeCliente: e.nomeCliente,
@@ -391,15 +420,18 @@ function montar(
 ): Decisao {
   const atrasoSeg = atrasoDeRespostaSeg();
   const sombra = e.modoSombra === true;
+  // Cinto E suspensório: `ensaio` segura o envio mesmo sem a sombra.
+  const ensaio = e.ensaio === true;
+  const mudo = sombra || ensaio;
   return {
     acao: "enviar",
-    enviar: !sombra,
+    enviar: !mudo,
     mensagens,
     atrasoSeg,
     atrasosEntreSeg: mensagens.slice(0, -1).map(atrasoEntreMensagensSeg),
     origem,
     log:
-      `${sombra ? "SOMBRA" : "ENVIA"} (${origem}) ` +
+      `${ensaio ? "ENSAIO" : sombra ? "SOMBRA" : "ENVIA"} (${origem}) ` +
       `apos ${Math.round(atrasoSeg / 60)}min: ` +
       mensagens.map((m) => m.replace(/\n/g, " / ")).join(" >> "),
   };
@@ -468,6 +500,7 @@ export const BotPlantao = {
   veioDeAnuncio,
   podeIniciarConversa,
   podeChamarLead,
+  ensaiando,
   faixaDe,
   classificarPergunta,
   decidirBomDia,

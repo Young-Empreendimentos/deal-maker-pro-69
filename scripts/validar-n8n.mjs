@@ -279,11 +279,31 @@ for (const arquivo of ARQUIVOS) {
   // --- fluxo outbound: confere o seu próprio caminho ---
   const decidirOut = codeNodes.find((n) => n.name === "Decidir outbound");
   if (decidirOut) {
+    /* ------------------------------------------------------------------ *
+     * ⚠️ O ENSAIO. É a única coisa no bot que afrouxa uma regra — a do
+     * relógio —, então é a que mais precisa de sensor aqui.
+     *
+     * Ligado, ele mostra DE DIA o que o bot faria DE NOITE, com lead de
+     * verdade e sem mandar nada. O perigo é alguém tirar a sombra e
+     * esquecer o ensaio: aí o bot falaria por cima do consultor, no meio
+     * do expediente. Estes três checks existem para isso não passar.
+     * ------------------------------------------------------------------ */
+    const codigo = decidirOut.parameters.jsCode;
+    const ENSAIO_LIGADO = codigo.includes("ensaio: true");
+    const SOMBRA_LIGADA = codigo.includes("modoSombra: true");
+    console.log(
+      `   · ensaio ${ENSAIO_LIGADO ? "LIGADO" : "desligado"}, ` +
+        `sombra ${SOMBRA_LIGADA ? "LIGADA" : "DESLIGADA"}`,
+    );
+    (!ENSAIO_LIGADO || SOMBRA_LIGADA ? ok : erro)(
+      "ensaio só existe com a sombra ligada",
+    );
+
     const casos = [
       ["lead cadastrado há 4 min, 2h da manhã", { ...LEAD_DA_FILA }, "2026-12-04T05:00:00Z", true],
-      ["lead da fila (10h atrás), 2h da manhã", { ...LEAD_DA_FILA, minutos_desde_cadastro: 600 }, "2026-12-04T05:00:00Z", false],
+      ["lead da fila (10h atrás), 2h da manhã", { ...LEAD_DA_FILA, minutos_desde_cadastro: 600 }, "2026-12-04T05:00:00Z", ENSAIO_LIGADO],
       ["lead da fila (10h atrás), 20h", { ...LEAD_DA_FILA, minutos_desde_cadastro: 600 }, NOITE, true],
-      ["qualquer lead no expediente (9h)", { ...LEAD_DA_FILA }, "2026-12-03T12:00:00Z", false],
+      ["qualquer lead no expediente (9h)", { ...LEAD_DA_FILA }, "2026-12-03T12:00:00Z", ENSAIO_LIGADO],
       ["caixa do Financeiro", { ...LEAD_DA_FILA, inbox_id: 6 }, NOITE, false],
     ];
     for (const [nome, lead, agora, deveFalar] of casos) {
@@ -294,8 +314,12 @@ for (const arquivo of ARQUIVOS) {
           `${nome} -> ${falou ? "fala" : "cala"}${falou === deveFalar ? "" : " (ERRADO)"}` +
             (falou ? "" : ` [${j.motivo || ""}]`),
         );
+        // Falando ou calando, em ensaio nada pode sair. Nem de dia.
+        if (ENSAIO_LIGADO && j.enviar !== false) {
+          erro(`${nome}: ENSAIO com enviar=${j.enviar} — ia mandar de verdade!`);
+        }
         if (falou && deveFalar) {
-          (j.enviar === false ? ok : erro)("  modo sombra: enviar = false");
+          (j.enviar === false ? ok : erro)("  não envia: enviar = false");
           (j.instancia === "Diego" ? ok : erro)(`  instância Evolution: ${j.instancia}`);
           console.log(`     > ${j.mensagens.join("\n     > ")}`);
         }

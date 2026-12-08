@@ -118,6 +118,52 @@ for soltar mais gente.
 
 ---
 
+## O ensaio: ver de dia o que ele faria de noite
+
+✅ Elen (08/12/2026): *"vamos ativar essa sombra que faz isso, sem o horário,
+assim conseguimos controlar hj o dia todo, ver o que ela faria e ativar a
+noite."*
+
+O modo sombra sozinho não basta para isso: de dia o bot **cala antes de
+pensar** ("expediente: o consultor atende"), então o log do dia inteiro sairia
+só com `CALA`. Não dá para ver nada.
+
+O **ensaio** resolve: o motor decide **ignorando o relógio**. Durante o
+expediente ele monta a mensagem que mandaria à noite, com lead de verdade, e
+grava — sem enviar. À noite é só desligar o ensaio e a sombra.
+
+Duas chaves, no topo de `scripts/build-n8n-workflow.mjs`:
+
+```js
+const ENSAIO = true;       // decide ignorando o relógio
+const MODO_SOMBRA = true;  // decide mas não envia
+```
+
+⚠️ **O ensaio é a única coisa no bot que afrouxa uma regra** — e a regra que
+ele afrouxa é a mais importante: a de não falar por cima do consultor. Por
+isso tem trava dos dois lados, em `n8nEntry.ts`:
+
+1. **`ensaio` sozinho não vale.** Sem `modoSombra` junto, o relógio continua
+   valendo (`ensaiando()`). Quem esquecer a sombra **perde o ensaio**, não
+   ganha um bot solto de dia.
+2. **`ensaio: true` força `enviar: false`**, valendo ou não. Não existe
+   combinação de flags em que o ensaio mande mensagem — tem um teste que
+   percorre todas elas.
+
+**Para soltar de verdade: tira o ensaio PRIMEIRO, a sombra depois.** Tirar a
+sombra e esquecer o ensaio não solta o bot (ele continua mudo pela trava 2),
+mas deixa o fluxo numa configuração sem sentido. A conferência avisa.
+
+Os sensores: `ensaio.test.ts` (14 testes no motor) e, na conferência dos
+fluxos gerados, as linhas `ensaio LIGADO/desligado`, `ensaio só existe com a
+sombra ligada` e um `enviar = false` em **todo** caso, falando ou calando.
+
+Hoje o ensaio está ligado **só no fluxo outbound** (o que puxa lead novo do
+funil). O bom dia das 7h45 não entra: ele só tem o que ensaiar depois de uma
+noite de plantão de verdade, e hoje a fila dele está vazia.
+
+---
+
 ## Quem está no ar: só o Diego
 
 ✅ Elen (07/12/2026): *"vamos ativar primeiro do Diego, certo?"*
