@@ -86,6 +86,42 @@ que a conferência cobra a marca em todo fluxo gerado.
 
 ---
 
+## O bom dia das 7h45 também está no ar (08/12/2026, 14h40)
+
+✅ Elen: *"liga o bom dia."* O fluxo `baGXfzOmaupyGnok` está **ativo**.
+
+Rodado na hora, com a fila vazia: `Buscar quem nao respondeu` devolveu **0
+itens** e o fluxo parou ali, verde. É o que tem que acontecer fora da manhã.
+
+### Duas batidas caem dentro da janela — e isso é de propósito
+
+O agendador bate de **15 em 15 minutos** e a janela do bom dia é de **20**
+(7h40 às 7h59). Logo a janela nunca é perdida, qualquer que seja a fase do
+agendador — mas em compensação **duas** batidas podem cair dentro dela.
+
+Ligado às 14h40, o relógio dele bate em :40, :55, :10 e :25 — ou seja, de
+manhã, **7h40 e 7h55**, as duas dentro. O que impede a segunda mensagem é o
+log, não o relógio: `Decidir bom dia` alimenta **ao mesmo tempo** o envio e o
+`Montar registro`, então a linha `origem = 'bom_dia', enviou = true` é gravada
+na hora da decisão, **antes** da espera de 1 a 2 minutos. Às 7h55 a RPC já
+devolve `ja_mandou_bom_dia = true` e o bot cala.
+
+⚠️ **Se um dia alguém inverter isso** — gravar o log só depois do envio —, as
+duas batidas passam e o cliente recebe dois bons-dias. O sensor que segura é o
+caso *"já recebeu o bom dia -> cala"* na conferência dos fluxos.
+
+### O que ele ainda não viveu
+
+Uma manhã de verdade. A fila só enche com quem o bot atender **esta noite**
+(a RPC só olha quem tem `enviou = true` nas últimas 16h), então a primeira
+mensagem de bom dia vai ser amanhã, 09/12, por volta das 7h40.
+
+Ele roda de 15 em 15 minutos o dia inteiro e cala fora da janela, gravando o
+motivo. Isso soma algumas dezenas de linhas por dia no log — ✅ Elen
+(08/12/2026): *"deixa gravando tudo."*
+
+---
+
 ## Antes de começar
 
 ⛔ **Esquece variável de ambiente.** Conferido na instância dela em
