@@ -3,8 +3,34 @@
 Passo a passo para colocar no ar. O projeto e as decisões estão em
 [bot-plantao-comercial.md](bot-plantao-comercial.md); aqui é só a operação.
 
-> **O bot vem com o modo sombra LIGADO.** Ele decide tudo e grava o que teria
-> mandado, mas **não envia nada**. É de propósito: primeiro a gente lê, depois solta.
+> 🔴 **NO AR DE VERDADE desde 08/12/2026, para o Diego.**
+> ✅ Elen: *"vamos ativar hj de noite para o diego, a partir das 18h."*
+> O ensaio e a sombra estão **desligados** nos quatro fluxos. Da janela da noite
+> em diante, o que o bot decide **sai no WhatsApp do cliente**.
+>
+> **Para calar o bot na hora:** `MODO_SOMBRA = true` em
+> [`scripts/build-n8n-workflow.mjs`](../scripts/build-n8n-workflow.mjs), `npm run bot:build`
+> e republicar. Ele volta a decidir e gravar sem mandar nada.
+>
+> A ordem importa e foi respeitada na virada: **o ensaio cai primeiro, a sombra
+> depois.** Ensaio ligado com sombra desligada é o bot falando de verdade com
+> gente que não está no piloto.
+
+### O que foi conferido no ar na virada (08/12/2026, 14h)
+
+| O quê | Como | Resultado |
+|---|---|---|
+| Os três fluxos batem com o gerador | `jsCode` de cada nó, sem a marca de hora | iguais |
+| As duas chaves estão desligadas **em todo nó** | lendo o código publicado | sem sombra, sem ensaio |
+| Rodada do outbound | execuções no n8n | de 1 em 1 minuto |
+| WhatsApp do Diego | `connectionState/Diego` na Evolution | `open` |
+| Credencial do Chatwoot | `/accounts/1/inboxes` | 200, caixa 11 = Diego |
+| O webhook sobreviveu ao religar | POST de teste às 14h17 | calou: *"expediente: o consultor atende"*, `enviar: false`, log gravado |
+
+⚠️ **O que ainda NÃO foi provado com mensagem real:** o envio em si — o POST
+da Evolution e o espelho no Chatwoot nunca rodaram de verdade. A credencial e
+a instância estão provadas; o disparo, não. A primeira mensagem de verdade do
+bot vai ser a de hoje à noite.
 
 ---
 
