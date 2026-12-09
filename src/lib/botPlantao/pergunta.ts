@@ -16,16 +16,21 @@
  * | infraestrutura (água, luz, asfalto) | 27 | ❌ fica para o consultor |
  * | **que dia dá para visitar** | 19 | ✅ **agora sim** |
  * | **como funciona o financiamento** | — | ✅ **agora sim** (frase aprovada) |
- * | tamanho do lote | 18 | ❌ depende do lote |
+ * | **tamanho do lote** | 18 | ✅ **agora sim** (09/12/2026) |
  * | construção | 17 | ❌ |
  * | prazo de obra | 8 | ❌ |
  * | escritura / documentação | 1 | ❌ |
  *
- * Três delas o bot **sabe** responder sem inventar nada, e são justamente as
- * que não têm número nem compromisso: onde fica, que dias atende e como
- * funciona o financiamento. Antes ele respondia "te explico amanhã" até para
- * isso — o que é burro, porque a resposta está na boca de todo consultor o dia
- * inteiro.
+ * Quatro delas o bot **sabe** responder sem inventar nada: onde fica, que dias
+ * atende, como funciona o financiamento e **a partir de quantos metros** é o
+ * lote. Antes ele respondia "te explico amanhã" até para isso — o que é burro,
+ * porque a resposta está na boca de todo consultor o dia inteiro.
+ *
+ * A metragem parece que tem número e por isso ficaria de fora, mas não: o
+ * **mínimo do loteamento** não depende de qual lote é, e está no cadastro
+ * (`comercial.comercial_lotes_detalhes`). Quanto CUSTA depende; a partir de
+ * quantos metros, não. Quem pergunta as duas coisas juntas cai em dinheiro,
+ * que vem primeiro, e ganha a desculpa do escritório.
  *
  * ⚙️ Isto aqui é classificação por palavra, não IA. Errar não é grave: toda
  * saída possível é uma frase aprovada. O pior caso é responder "te explico
@@ -46,6 +51,7 @@ export type TipoDePergunta =
   | "financiamento"
   | "localizacao"
   | "dias_de_visita"
+  | "metragem"
   | "outra";
 
 /** Dinheiro vem primeiro: "quanto custa o terreno lá no bairro" é dinheiro. */
@@ -69,6 +75,21 @@ const LOCALIZACAO =
 const DIAS_DE_VISITA =
   /\b(que\s+dias?|quais?\s+dias?|qual\s+(o\s+)?hor[áa]rio|que\s+hor[áa]rio|atendem?\s+(s[áa]bado|domingo|fim\s+de\s+semana)|abre\w*\s+(s[áa]bado|domingo)|funciona\s+(s[áa]bado|domingo|aos)|posso\s+(ir|visitar)\s+(que|qual|quando)|quando\s+posso\s+(ir|visitar|conhecer))\b/i;
 
+/**
+ * ✅ Elen (09/12/2026): *"podemos incluir no bot isso para não precisar passar
+ * para IA."*
+ *
+ * As palavras saíram das mensagens reais dos leads: **metragem, tamanho,
+ * medida(s), metros, m², dimensões**. ("Esse é q tamanho", "E qual a
+ * metragem", "E OS TERRENOS TEM QUAL AS MEDIDAS".)
+ *
+ * O `\b` do JavaScript é ASCII, então `metragem`/`tamanho`/`medida` dão certo
+ * — mas **m²** termina em caractere que para ele não é letra, e por isso não
+ * leva `\b` no fim.
+ */
+const METRAGEM =
+  /\b(metragem|tamanho|dimens[õo]es|quantos?\s+metros|metros\s+quadrados)\b|\d\s*m[²2]\b|\bm²/i;
+
 /* ------------------------------------------------------------------ *
  * As MESMAS perguntas, em espanhol.
  *
@@ -90,6 +111,27 @@ const LOCALIZACAO_ES =
 const DIAS_DE_VISITA_ES =
   /\b(qu[ée]\s+d[ií]as?|cu[áa]les?\s+d[ií]as?|qu[ée]\s+horario|a\s+qu[ée]\s+hora|atienden?\s+(el\s+)?(s[áa]bado|domingo|fin\s+de\s+semana)|abren?\s+(el\s+)?(s[áa]bado|domingo)|cu[áa]ndo\s+puedo\s+(ir|visitar|conocer))\b/i;
 
+/** Dos uruguaios do Diego: *"Cuál es la medida de los terrenos"*, *"Que medidas"*. */
+const METRAGEM_ES_PERGUNTA =
+  /\b(tama[ñn]o|superficie|dimensiones|cu[áa]ntos\s+metros|metros\s+cuadrados)\b|\d\s*m[²2]\b|\bm²/i;
+
+/**
+ * ⚠️ `medida` fica FORA das duas listas, num teste só, porque é a mesma
+ * palavra nas duas línguas — e porque ela tem uma armadilha.
+ *
+ * *"na medida que"*, *"à medida que"* e o espanhol *"a medida que"* são
+ * idioma, não pergunta: *"Mas na medida que eu conseguir eu entro em
+ * contato"* é mensagem real de lead. **Quem separa os dois é o `que` depois**,
+ * não o artigo antes — porque *"qual a medida do terreno?"*, também real,
+ * tem o mesmo "a medida" na frente e é pergunta de verdade.
+ *
+ * Esta foi a primeira versão errada: eu tinha barrado pelo artigo
+ * (`(?<!a\s)medidas?`), o que matava *"qual a medida do terreno"* junto. E a
+ * lista espanhola ficou com um `medidas?` solto, sem trava nenhuma — era por
+ * ela que o idioma passava.
+ */
+const MEDIDA = /\bmedidas?\b(?!\s+(em\s+)?que\b)/i;
+
 /**
  * Classifica a última mensagem do cliente.
  * Sem texto, ou texto que não encaixa, devolve "outra".
@@ -104,5 +146,15 @@ export function classificarPergunta(texto?: string): TipoDePergunta {
     return "dias_de_visita";
   }
   if (LOCALIZACAO.test(texto) || LOCALIZACAO_ES.test(texto)) return "localizacao";
+  // Metragem vem por último das que o bot sabe responder: quem pergunta
+  // "o valor e o tamanho" na mesma linha já foi para dinheiro lá em cima,
+  // e é lá que tem que ficar.
+  if (
+    METRAGEM.test(texto) ||
+    METRAGEM_ES_PERGUNTA.test(texto) ||
+    MEDIDA.test(texto)
+  ) {
+    return "metragem";
+  }
   return "outra";
 }

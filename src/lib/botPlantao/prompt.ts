@@ -14,7 +14,7 @@ import type { VisitaExtraida } from "./agendamento";
 import { ALVO_CHARS, MAX_CHARS, MAX_MENSAGENS } from "./estilo";
 import { frase, JEITO_DE_DIZER, type Idioma } from "./frases";
 import { JEITO_DE_DIZER_ES } from "./espanhol";
-import { ondeFicaNoIdioma } from "./abertura";
+import { ondeFicaNoIdioma, metragemNoIdioma } from "./abertura";
 import { emBRT, situacaoDoRelogio, DIAS_DA_SEMANA } from "./janela";
 
 export interface ContextoDaConversa {
@@ -123,7 +123,7 @@ SE PERGUNTAREM DE VALOR, PARCELA OU SIMULAÇÃO, responda exatamente:
 SE PERGUNTAREM ALGO TÉCNICO que você não sabe, responda exatamente:
 "${frase("duvida_tecnica_amanha", agora, idioma)}"
 
-DUAS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
+TRÊS COISAS VOCÊ SABE, E DEVE RESPONDER NA HORA (são as perguntas mais comuns
 de lead novo, depois de valor):
 
 SE PERGUNTAREM ONDE FICA, responda exatamente:
@@ -131,6 +131,11 @@ ${ondeFicaNoIdioma(ctx.persona, idioma) ? `"${ondeFicaNoIdioma(ctx.persona, idio
 
 SE PERGUNTAREM QUE DIAS OU QUE HORÁRIO ATENDEM, responda exatamente:
 "${frase("dias_de_visita", agora, idioma)}"
+
+SE PERGUNTAREM A METRAGEM, O TAMANHO OU A MEDIDA DO TERRENO, responda exatamente:
+${metragemNoIdioma(ctx.persona, idioma) ? `"${metragemNoIdioma(ctx.persona, idioma)}"` : "(não cadastrado: use a frase de dúvida técnica)"}
+⚠️ Este é o ÚNICO número de metragem que existe. NUNCA diga outro tamanho, nem
+o de um lote específico: você não sabe qual lote é.
 
 
 SOBRE FINANCIAMENTO você PODE falar da modalidade, porque não tem número.

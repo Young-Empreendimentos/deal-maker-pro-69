@@ -49,6 +49,7 @@ import {
   veioDeAnuncio,
   podeIniciarConversa,
   ondeFicaNoIdioma,
+  metragemNoIdioma,
   type Persona,
 } from "./abertura";
 import {
@@ -322,6 +323,18 @@ function respostaDireta(e: EntradaDoBot, persona: Persona): Decisao | undefined 
     d.log = `${d.log} | respondeu os dias, sem IA`;
     return d;
   }
+  // ✅ Elen (09/12/2026): *"podemos incluir no bot isso para não precisar
+  // passar para IA."* O mínimo do loteamento não depende de qual lote é —
+  // por isso cabe frase fixa, ao contrário do valor.
+  if (pergunta === "metragem") {
+    const quanto = metragemNoIdioma(persona, idioma);
+    if (quanto) {
+      const d = montar(e, [quanto], "frase_fixa");
+      d.motivo = "perguntou a metragem";
+      d.log = `${d.log} | respondeu a metragem, sem IA`;
+      return d;
+    }
+  }
   if (pergunta === "financiamento") {
     // Elen: reforçar que é direto com a incorporadora e sem comprovação de
     // renda. É o diferencial que mais segura o lead, e não tem número nenhum.
@@ -446,9 +459,16 @@ function recuar(
 
   let texto: string;
   let porque: string;
+  const quanto = persona ? metragemNoIdioma(persona, idioma) : undefined;
+
   if (pergunta === "localizacao" && onde) {
     texto = onde;
     porque = "perguntou onde fica";
+  } else if (pergunta === "metragem" && quanto && !barradoPorDinheiro) {
+    // Barrado por dinheiro? Então ele tentou falar de valor, e o recuo é a
+    // desculpa do escritório — não a metragem, que soaria como fuga.
+    texto = quanto;
+    porque = "perguntou a metragem";
   } else if (pergunta === "dias_de_visita") {
     texto = frase("dias_de_visita", agora, idioma);
     porque = "perguntou que dias atendemos";

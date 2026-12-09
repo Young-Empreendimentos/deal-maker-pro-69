@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 08/12/2026, 15:49:02 (BRT)
+ * Gerado em: 09/12/2026, 09:03:57 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -176,6 +176,10 @@
   var ONDE_FICA_ES = {
     "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?": "Queda cerca del barrio Passo das Pedras, en la Avenida Astrogildo Amaral. La oficina est\xE1 dentro del propio loteo, \xBFconoces la zona?",
     "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?": "Estamos sobre la BR-158, entre la Valtra y la Redemaq. \xBFConoces esa zona?"
+  };
+  var METRAGEM_ES = {
+    "Nossos terrenos partem de 200m\xB2, que \xE9 10m de frente por 20m de comprimento. Tem alguns maiores tamb\xE9m, de 10x23,5m e de esquina. Esse tamanho te atende ou tu procura um maior?": "Nuestros terrenos son desde 200 m\xB2, que es 10 m de frente por 20 m de largo. Tambi\xE9n hay algunos m\xE1s grandes, de 10x23,5 m y de esquina. \xBFEse tama\xF1o te sirve o buscas uno m\xE1s grande?",
+    "Nossos terrenos partem de 250m\xB2. Tem op\xE7\xF5es maiores tamb\xE9m, de esquina e com mais fundos. Esse tamanho te atende ou tu procura um maior?": "Nuestros terrenos son desde 250 m\xB2. Tambi\xE9n hay opciones m\xE1s grandes, de esquina y con m\xE1s fondo. \xBFEse tama\xF1o te sirve o buscas uno m\xE1s grande?"
   };
   var DIAS_ES = [
     "lunes",
@@ -640,13 +644,15 @@
   }
 
   // src/lib/botPlantao/abertura.ts
+  var METRAGEM_MORADA = "Nossos terrenos partem de 200m\xB2, que \xE9 10m de frente por 20m de comprimento. Tem alguns maiores tamb\xE9m, de 10x23,5m e de esquina. Esse tamanho te atende ou tu procura um maior?";
+  var METRAGEM_ERICO = "Nossos terrenos partem de 250m\xB2. Tem op\xE7\xF5es maiores tamb\xE9m, de esquina e com mais fundos. Esse tamanho te atende ou tu procura um maior?";
   var PERSONAS = {
-    luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
-    helen: { nome: "Helen", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
-    joana: { nome: "Joana", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
-    andreza: { nome: "Andreza", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?" },
-    diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" },
-    bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?" }
+    luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA },
+    helen: { nome: "Helen", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?", metragem: METRAGEM_ERICO },
+    joana: { nome: "Joana", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?", metragem: METRAGEM_ERICO },
+    andreza: { nome: "Andreza", artigo: "a", empreendimento: "\xC9rico Ver\xEDssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa regi\xE3o?", metragem: METRAGEM_ERICO },
+    diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA },
+    bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA }
   };
   var NO_AR = ["diego"];
   function estaNoAr(chave) {
@@ -693,6 +699,11 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     if (!p.ondeFica) return void 0;
     if (idioma !== "es") return p.ondeFica;
     return ONDE_FICA_ES[p.ondeFica];
+  }
+  function metragemNoIdioma(p, idioma = "pt") {
+    if (!p.metragem) return void 0;
+    if (idioma !== "es") return p.metragem;
+    return METRAGEM_ES[p.metragem];
   }
   var SINAIS_DE_ANUNCIO = [
     /\ban[úu]ncio\b/i,
@@ -794,7 +805,7 @@ SE PERGUNTAREM DE VALOR, PARCELA OU SIMULA\xC7\xC3O, responda exatamente:
 SE PERGUNTAREM ALGO T\xC9CNICO que voc\xEA n\xE3o sabe, responda exatamente:
 "${frase("duvida_tecnica_amanha", agora, idioma)}"
 
-DUAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
+TR\xCAS COISAS VOC\xCA SABE, E DEVE RESPONDER NA HORA (s\xE3o as perguntas mais comuns
 de lead novo, depois de valor):
 
 SE PERGUNTAREM ONDE FICA, responda exatamente:
@@ -802,6 +813,11 @@ ${ondeFicaNoIdioma(ctx.persona, idioma) ? `"${ondeFicaNoIdioma(ctx.persona, idio
 
 SE PERGUNTAREM QUE DIAS OU QUE HOR\xC1RIO ATENDEM, responda exatamente:
 "${frase("dias_de_visita", agora, idioma)}"
+
+SE PERGUNTAREM A METRAGEM, O TAMANHO OU A MEDIDA DO TERRENO, responda exatamente:
+${metragemNoIdioma(ctx.persona, idioma) ? `"${metragemNoIdioma(ctx.persona, idioma)}"` : "(n\xE3o cadastrado: use a frase de d\xFAvida t\xE9cnica)"}
+\u26A0\uFE0F Este \xE9 o \xDANICO n\xFAmero de metragem que existe. NUNCA diga outro tamanho, nem
+o de um lote espec\xEDfico: voc\xEA n\xE3o sabe qual lote \xE9.
 
 
 SOBRE FINANCIAMENTO voc\xEA PODE falar da modalidade, porque n\xE3o tem n\xFAmero.
@@ -1000,10 +1016,13 @@ Escreva a pr\xF3xima mensagem.`;
   var FINANCIAMENTO = /\b(financia\S*|boleto|comprova\S*\s+de\s+renda|an[áa]lise\s+de\s+cr[ée]dito|score|serasa|spc|nome\s+(est[áa]\s+|t[áa]\s+)?(sujo|limpo)|restri[çc]\S*\s+no\s+nome|banco|caixa\s+econ[õô]mica)\b/i;
   var LOCALIZACAO = /\b(onde|localiza\w*|endere[çc]\w*|qual\s+(o\s+)?bairro|que\s+bairro|como\s+chego|como\s+fa[çc]o\s+para\s+chegar|fica\s+(onde|perto|pr[óo]ximo)|regi[ãa]o|em\s+qual\s+cidade|que\s+cidade)\b/i;
   var DIAS_DE_VISITA = /\b(que\s+dias?|quais?\s+dias?|qual\s+(o\s+)?hor[áa]rio|que\s+hor[áa]rio|atendem?\s+(s[áa]bado|domingo|fim\s+de\s+semana)|abre\w*\s+(s[áa]bado|domingo)|funciona\s+(s[áa]bado|domingo|aos)|posso\s+(ir|visitar)\s+(que|qual|quando)|quando\s+posso\s+(ir|visitar|conhecer))\b/i;
+  var METRAGEM = /\b(metragem|tamanho|dimens[õo]es|quantos?\s+metros|metros\s+quadrados)\b|\d\s*m[²2]\b|\bm²/i;
   var DINHEIRO_ES = /\b(cu[áa]nto|precio|cuesta|cuota|cuotas|se[ñn]a|anticipo|presupuesto|simulaci[óo]n|descuento|mensualidad|mensualidades|entrega\s+inicial|al\s+contado)\b/i;
   var FINANCIAMENTO_ES = /\b(financiaci[óo]n|financiado|comprobaci[óo]n\s+de\s+ingresos|an[áa]lisis\s+de\s+cr[ée]dito|ingresos)\b/i;
   var LOCALIZACAO_ES = /\b(d[óo]nde|ubicaci[óo]n|direcci[óo]n|qu[ée]\s+barrio|c[óo]mo\s+llego|c[óo]mo\s+hago\s+para\s+llegar|queda\s+(cerca|donde)|en\s+qu[ée]\s+ciudad|qu[ée]\s+ciudad|zona)\b/i;
   var DIAS_DE_VISITA_ES = /\b(qu[ée]\s+d[ií]as?|cu[áa]les?\s+d[ií]as?|qu[ée]\s+horario|a\s+qu[ée]\s+hora|atienden?\s+(el\s+)?(s[áa]bado|domingo|fin\s+de\s+semana)|abren?\s+(el\s+)?(s[áa]bado|domingo)|cu[áa]ndo\s+puedo\s+(ir|visitar|conocer))\b/i;
+  var METRAGEM_ES_PERGUNTA = /\b(tama[ñn]o|superficie|dimensiones|cu[áa]ntos\s+metros|metros\s+cuadrados)\b|\d\s*m[²2]\b|\bm²/i;
+  var MEDIDA = /\bmedidas?\b(?!\s+(em\s+)?que\b)/i;
   function classificarPergunta(texto) {
     if (!texto || texto.trim().length < 2) return "outra";
     if (DINHEIRO2.test(texto) || DINHEIRO_ES.test(texto)) return "dinheiro";
@@ -1014,6 +1033,9 @@ Escreva a pr\xF3xima mensagem.`;
       return "dias_de_visita";
     }
     if (LOCALIZACAO.test(texto) || LOCALIZACAO_ES.test(texto)) return "localizacao";
+    if (METRAGEM.test(texto) || METRAGEM_ES_PERGUNTA.test(texto) || MEDIDA.test(texto)) {
+      return "metragem";
+    }
     return "outra";
   }
 
@@ -1159,6 +1181,15 @@ Escreva a pr\xF3xima mensagem.`;
       d.log = `${d.log} | respondeu os dias, sem IA`;
       return d;
     }
+    if (pergunta === "metragem") {
+      const quanto = metragemNoIdioma(persona, idioma);
+      if (quanto) {
+        const d = montar(e, [quanto], "frase_fixa");
+        d.motivo = "perguntou a metragem";
+        d.log = `${d.log} | respondeu a metragem, sem IA`;
+        return d;
+      }
+    }
     if (pergunta === "financiamento") {
       const d = montar(e, [frase("modalidade_sem_burocracia", agora, idioma)], "frase_fixa");
       d.motivo = "perguntou do financiamento";
@@ -1239,9 +1270,13 @@ Escreva a pr\xF3xima mensagem.`;
     const onde = persona ? ondeFicaNoIdioma(persona, idioma) : void 0;
     let texto;
     let porque;
+    const quanto = persona ? metragemNoIdioma(persona, idioma) : void 0;
     if (pergunta === "localizacao" && onde) {
       texto = onde;
       porque = "perguntou onde fica";
+    } else if (pergunta === "metragem" && quanto && !barradoPorDinheiro) {
+      texto = quanto;
+      porque = "perguntou a metragem";
     } else if (pergunta === "dias_de_visita") {
       texto = frase("dias_de_visita", agora, idioma);
       porque = "perguntou que dias atendemos";

@@ -142,6 +142,25 @@ export const ONDE_FICA_ES: Record<string, string> = {
 };
 
 /**
+ * A METRAGEM, EM ESPANHOL.
+ *
+ * O jeito de dizer é o do próprio Diego com os uruguaios dele: *"Tengo 10 m
+ * de frente por 20 m de largo; en total, una superficie de 200 m²"*,
+ * *"Perfecto, será de 200 m²; tiene 10 m de frente por 20 m de largo"*
+ * (mensagens reais, 25 e 30/11/2026). Por isso "de frente por … de largo" e
+ * "superficie", e não uma tradução ao pé da letra do português.
+ *
+ * A chave é o texto em português, igual ao `ONDE_FICA_ES`: persona sem
+ * tradução aqui simplesmente não fala de metragem em espanhol.
+ */
+export const METRAGEM_ES: Record<string, string> = {
+  "Nossos terrenos partem de 200m², que é 10m de frente por 20m de comprimento. Tem alguns maiores também, de 10x23,5m e de esquina. Esse tamanho te atende ou tu procura um maior?":
+    "Nuestros terrenos son desde 200 m², que es 10 m de frente por 20 m de largo. También hay algunos más grandes, de 10x23,5 m y de esquina. ¿Ese tamaño te sirve o buscas uno más grande?",
+  "Nossos terrenos partem de 250m². Tem opções maiores também, de esquina e com mais fundos. Esse tamanho te atende ou tu procura um maior?":
+    "Nuestros terrenos son desde 250 m². También hay opciones más grandes, de esquina y con más fondo. ¿Ese tamaño te sirve o buscas uno más grande?",
+};
+
+/**
  * ⚠️ AS PALAVRAS DE DIA, EM ESPANHOL.
  *
  * A trava que impede o bot de dizer "amanhã" às 7h da manhã é uma lista de

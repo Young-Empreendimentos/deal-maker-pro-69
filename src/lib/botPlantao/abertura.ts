@@ -31,6 +31,7 @@ import {
   segundaMensagemES,
   segundaMensagemComAnuncioES,
   ONDE_FICA_ES,
+  METRAGEM_ES,
 } from "./espanhol";
 
 export interface Persona {
@@ -57,6 +58,33 @@ export interface Persona {
    * Sem isto cadastrado, o bot não fala de localização — não inventa endereço.
    */
   ondeFica?: string;
+  /**
+   * Resposta para "qual a metragem?" — a 7ª pergunta mais comum de lead novo
+   * (18 das 1.279 primeiras mensagens em 90 dias).
+   *
+   * ✅ Elen (09/12/2026): *"tem uma mensagem do Diego sobre metragem, a partir
+   * de quanto lá no Morada, dá uma olhada, podemos incluir no bot isso para
+   * não precisar passar para IA."*
+   *
+   * ⚠️ Não foi inventado, e foi conferido **duas vezes**:
+   *
+   *  1. é o que o Diego escreve, repetido: *"Nossos terrenos partem de 200m²"*,
+   *     *"Tenho terrenos a partir de 200m²"*, *"200m² é 10m de frente por 20m
+   *     de comprimento"*;
+   *  2. bate com o cadastro (`comercial.comercial_lotes_detalhes`): Morada da
+   *     Coxilha tem **272 lotes, o menor de 200,00 m²**, nenhum abaixo disso,
+   *     e 200 m² é 65,8% deles (235 m² = 10x23,5 é outros 11%). Érico
+   *     Veríssimo: 416 lotes, o menor de 250,00 m².
+   *
+   * Por que isto PODE ser frase fixa, sendo que valor não pode: o **mínimo**
+   * do loteamento não depende de qual lote é. "Quanto custa" depende; "a
+   * partir de quantos metros" não. Pergunta que mistura os dois cai em
+   * dinheiro (vem antes no classificador) e ganha a desculpa do escritório.
+   *
+   * Termina em pergunta, igual ao `ondeFica`: é o gancho de volta.
+   * Sem isto cadastrado, o bot não fala de metragem — vai para a IA.
+   */
+  metragem?: string;
   /**
    * Para onde vai o aviso de visita marcada.
    *
@@ -136,13 +164,33 @@ export const MOLDE_CAROLINI: Persona = {
   email: "carolini@youngempreendimentos.com.br",
 };
 
+/**
+ * A metragem de cada loteamento, uma constante por empreendimento.
+ *
+ * Fica fora do `PERSONAS` para que mudar o número seja UM lugar só: três
+ * personas dividem cada loteamento, e o jeito de errar isto é mudar numa e
+ * esquecer das outras duas.
+ *
+ * ⚠️ Nenhum dos dois textos fala de valor, nem promete lote disponível — as
+ * duas coisas que a trava de `estilo.ts` barra. O teste prova isso.
+ */
+const METRAGEM_MORADA =
+  "Nossos terrenos partem de 200m², que é 10m de frente por 20m de comprimento. " +
+  "Tem alguns maiores também, de 10x23,5m e de esquina. " +
+  "Esse tamanho te atende ou tu procura um maior?";
+
+const METRAGEM_ERICO =
+  "Nossos terrenos partem de 250m². " +
+  "Tem opções maiores também, de esquina e com mais fundos. " +
+  "Esse tamanho te atende ou tu procura um maior?";
+
 export const PERSONAS: Record<string, Persona> = {
-  luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
-  helen: { nome: "Helen", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
-  joana: { nome: "Joana", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
-  andreza: { nome: "Andreza", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?" },
-  diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
-  bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?" },
+  luciane: { nome: "Luciane", artigo: "a", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Luciane", email: "luciane@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?", metragem: METRAGEM_MORADA },
+  helen: { nome: "Helen", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Helen", email: "helen@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?", metragem: METRAGEM_ERICO },
+  joana: { nome: "Joana", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Joana", email: "joana@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?", metragem: METRAGEM_ERICO },
+  andreza: { nome: "Andreza", artigo: "a", empreendimento: "Érico Veríssimo", tipo: "bairro", instancia: "Comercial Erico", email: "andreza@youngempreendimentos.com.br", ondeFica: "Estamos localizados na BR-158, entre a Valtra e a Redemaq. Conhece essa região?", metragem: METRAGEM_ERICO },
+  diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?", metragem: METRAGEM_MORADA },
+  bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica próximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escritório fica no próprio loteamento, conhece a região?", metragem: METRAGEM_MORADA },
 };
 
 /**
@@ -264,6 +312,22 @@ export function ondeFicaNoIdioma(
   if (!p.ondeFica) return undefined;
   if (idioma !== "es") return p.ondeFica;
   return ONDE_FICA_ES[p.ondeFica];
+}
+
+/**
+ * A metragem da persona, na língua da conversa.
+ *
+ * Mesma regra do `ondeFicaNoIdioma`: sem tradução cadastrada devolve
+ * `undefined`, e aí a pergunta vai para a IA em vez de sair número traduzido
+ * no susto. Metragem errada manda o cliente para o lote errado.
+ */
+export function metragemNoIdioma(
+  p: Persona,
+  idioma: Idioma = "pt",
+): string | undefined {
+  if (!p.metragem) return undefined;
+  if (idioma !== "es") return p.metragem;
+  return METRAGEM_ES[p.metragem];
 }
 
 /* ------------------------------------------------------------------ *

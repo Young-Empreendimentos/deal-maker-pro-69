@@ -43,6 +43,64 @@ vez" e "Enviar pela Evolution", copiados tal como estão no ar.
 
 ---
 
+## 📏 A metragem agora é frase fixa, não vai mais para a IA (09/12/2026)
+
+✅ Elen: *"tem uma mensagem do Diego sobre metragem, a partir de quanto lá no
+Morada, dá uma olhada, podemos incluir no bot isso para não precisar passar
+para IA."*
+
+Era a 7ª pergunta mais comum de lead novo (**18 das 1.279** primeiras mensagens
+em 90 dias) e a única dessa lista que ainda caía na IA. Foi justamente a
+segunda pergunta do lead da madrugada: *"E mais a metragem do terreno"*.
+
+### Por que isto PODE ser frase fixa, se valor não pode
+
+Porque o **mínimo do loteamento** não depende de qual lote é. *"Quanto custa"*
+depende; *"a partir de quantos metros"* não. Quem pergunta as duas coisas na
+mesma linha cai em **dinheiro**, que vem antes no classificador, e ganha a
+desculpa do escritório — testado com seis frases reais de lead.
+
+### O número foi conferido duas vezes
+
+| Fonte | Morada da Coxilha | Érico Veríssimo |
+|---|---|---|
+| O que o consultor escreve | *"Nossos terrenos partem de 200m²"* (Diego, repetido) | *"As metragens partem de 250m2"* |
+| Cadastro (`comercial.comercial_lotes_detalhes`) | 272 lotes, **menor = 200,00 m²**, nenhum abaixo | 416 lotes, **menor = 250,00 m²** |
+| Distribuição | 200 m² = 65,8%; 235 m² (10x23,5) = 11%; maior 359,82 | 250 m² = 38,6%; 256,50 m² = 23,3% |
+
+O texto que sai, em português e espanhol (o espanhol é o jeito do próprio
+Diego com os uruguaios: *"10 m de frente por 20 m de largo"*, *"superficie"*):
+
+> Nossos terrenos partem de 200m², que é 10m de frente por 20m de comprimento.
+> Tem alguns maiores também, de 10x23,5m e de esquina. Esse tamanho te atende
+> ou tu procura um maior?
+
+Cada loteamento tem o **seu** número, numa constante só por empreendimento —
+três personas dividem cada um, e o jeito de errar é mudar numa e esquecer das
+outras duas. Persona sem metragem cadastrada **não inventa**: a pergunta volta
+a ir para a IA, igual ao `ondeFica`.
+
+### ⚠️ A armadilha do "na medida que"
+
+*"Mas na medida que eu conseguir eu entro em contato"* é mensagem real de lead,
+e tem a palavra `medida` dentro. A primeira versão da trava barrou pelo artigo
+de trás (`(?<!a\s)medida`) — e matou junto *"qual a medida do terreno?"*, que
+também é real. **Quem separa os dois é o `que` DEPOIS**, não o artigo antes.
+
+E o teste só pegou isso porque a lista **espanhola** tinha um `medidas?` solto,
+sem trava nenhuma: o português barrava e o espanhol deixava passar, calado. Por
+isso `medida` agora é um teste só, fora das duas listas — é a mesma palavra nas
+duas línguas.
+
+### Sensores
+
+| Onde | O que mede |
+|---|---|
+| `metragem.test.ts` | 40 casos: 14 perguntas **reais** de lead (pt e es), 6 misturadas com valor que têm de virar dinheiro, o idioma "na medida que", o texto passando no `validar()` nas 6 personas × 2 línguas × todo momento do relógio, e cada loteamento com o seu número |
+| `validar-n8n.mjs` | 4 casos rodados **no nó gerado**, provando que a etapa não é `perguntar_ia` |
+
+---
+
 ## 🔴 A primeira noite no ar: o bot calava a si mesmo (09/12/2026)
 
 ✅ Elen, de manhã: *"o bot não funcionou."*
@@ -969,6 +1027,7 @@ group by 1 order by 1 desc;
 |---|---|
 | `expediente: o consultor atende` | fora da janela 18h-8h / 12h-13h30 |
 | `almoço: volta às 13h30` | não é silêncio: ele avisa e deixa o gancho |
+| `perguntou a metragem` | respondeu "partem de 200m²" sozinho, sem IA |
 | `a consultora já atende este contato` | uma **pessoa** já respondeu esse número antes. Mensagem do próprio bot e saudação automática do Chatwoot **não** contam — contaram até 09/12/2026, e era o que calava o bot ([o que aconteceu](#-a-primeira-noite-no-ar-o-bot-calava-a-si-mesmo-09122026)) |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |

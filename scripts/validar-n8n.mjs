@@ -1040,6 +1040,43 @@ for (const arquivo of ARQUIVOS) {
     (!decisor.parameters.jsCode.includes("quem responde é o consultor")
       ? ok
       : erro)("  a trava velha de calar em espanhol saiu do bloco");
+
+    // METRAGEM — a pergunta sai respondida pelo NÓ, sem passar pela IA.
+    //
+    // ✅ Elen (09/12/2026): "podemos incluir no bot isso para não precisar
+    // passar para IA." Então o que este bloco mede é se a pergunta PAROU
+    // aqui: `etapa === 'perguntar_ia'` é o que ela não quer.
+    //
+    // ⚠️ Não dá para exigir `etapa === 'responder'`: a fase 1 (sem IA) nem
+    // põe `etapa` na saída, e exigir isso reprovava um nó que estava certo.
+    const metragemNaSaida = [
+      // [o que o lead escreveu, trecho que TEM que sair]
+      ["E mais a metragem do terreno", "200m²"],
+      ["Qual o tamanho do terreno?", "10m de frente"],
+      ["Cuál es la medida de los terrenos", "200 m²"],
+      // mistura com valor: continua sendo a desculpa do escritório
+      ["E o valor e tamanho do terreno", "escritório"],
+    ];
+    for (const [texto, temQueTer] of metragemNaSaida) {
+      try {
+        const ent = rodarCodeNode(normalizar.parameters.jsCode, {
+          json: { body: { ...PAYLOAD_CHATWOOT, content: texto } },
+        })[0].json;
+        const rr = rodarCodeNode(decisor.parameters.jsCode, {
+          json: { ja_respondeu: false, ja_enviadas: 2 },
+          porNo: { "Normalizar entrada": ent },
+          agora: "2026-12-03T23:00:00Z", // 20h BRT, dentro da janela
+        })[0].json;
+        const dito = (rr.mensagens || []).join(" ");
+        const certo = rr.etapa !== "perguntar_ia" && dito.includes(temQueTer);
+        (certo ? ok : erro)(
+          `metragem sem IA: ${JSON.stringify(texto.slice(0, 30))} -> "${temQueTer}"` +
+            `${certo ? "" : ` (ERRADO: etapa=${rr.etapa}, disse "${dito.slice(0, 70)}")`}`,
+        );
+      } catch (e) {
+        erro(`metragem (${texto.slice(0, 20)}) estourou: ${e.message}`);
+      }
+    }
   } catch (e) {
     erro(`"${decisor?.name}" estourou: ${e.message}`);
   }
