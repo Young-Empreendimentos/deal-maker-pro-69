@@ -29,6 +29,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 // v43 (2026-12-09): AUTOR REAL + inbox_id no espelho do CRM. Antes autor_nome vinha sempre "Elen"
 //   (o proxy envia com o token de admin, e o Chatwoot atribui a saída ao dono do token). Agora o
 //   autor sai da ASSINATURA do texto (*Nome:*) p/ saídas pela tela, com fallbacks; e grava a caixa.
+//
+// v44 (2026-12-09): o match telefone→negociação PREFERE a negociação do DONO DA CAIXA. Quando o
+//   mesmo número está em leads de consultores diferentes (lead duplicado), a conversa segue quem é
+//   dono da caixa — não "a mais nova" (que deixava uma duplicata de outro consultor roubar a
+//   conversa, ex.: Mathias/Diego). Passa p_owner_user_id (dono da caixa) p/ crm_deal_por_telefone.
 
 const CW_URL = Deno.env.get("CHATWOOT_URL") ?? "";
 const CW_ACC = Deno.env.get("CHATWOOT_ACCOUNT_ID") ?? "1";
@@ -171,20 +176,23 @@ Deno.serve(async (req) => {
     const msgEm = typeof rawT === "number" ? new Date(rawT * 1000).toISOString()
       : (rawT ? new Date(rawT).toISOString() : new Date().toISOString());
 
-    // Casa o telefone com uma negociação (últimos 8 dígitos; prefere negócio ATIVO).
-    let dealId: string | null = null;
-    if (phone) {
-      const { data } = await admin.rpc("crm_deal_por_telefone", { p_tel: phone });
-      dealId = (data as any[])?.[0]?.deal_id ?? null;
-    }
-
-    // Dados da caixa (atendente + agente do Chatwoot + instância Evolution) — p/ autor, foto, tarefa e atribuição.
+    // Dados da caixa (atendente + agente do Chatwoot + instância Evolution) — p/ autor, foto, tarefa,
+    // atribuição E p/ preferir a negociação do DONO DA CAIXA no match por telefone.
     const inboxId = conv?.inbox_id ?? inboxIdEvt ?? null;
     let inbRow: any = null;
     if (inboxId) {
       const { data } = await admin.schema("crm").from("crm_atendimento_inbox")
         .select("user_id, nome, chatwoot_agent_id, evolution_instance").eq("inbox_id", inboxId).maybeSingle();
       inbRow = data;
+    }
+
+    // Casa o telefone com uma negociação (últimos 8 dígitos). Ordem: 1º a negociação do DONO DA CAIXA
+    // (quando o nº está em leads de consultores diferentes, a conversa segue quem é dono da caixa),
+    // depois ativo sobre perdido/vendido. Evita que uma duplicata de outro consultor "roube" a conversa.
+    let dealId: string | null = null;
+    if (phone) {
+      const { data } = await admin.rpc("crm_deal_por_telefone", { p_tel: phone, p_owner_user_id: inbRow?.user_id ?? null });
+      dealId = (data as any[])?.[0]?.deal_id ?? null;
     }
 
     // AUTOR REAL da mensagem. O proxy envia com o token de admin, então o Chatwoot atribui TODA
