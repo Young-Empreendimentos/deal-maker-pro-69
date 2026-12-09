@@ -25,6 +25,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 //   Agora o bot também assina o texto com a MARCA invisível U+200B (mesmo truque do bot do
 //   financeiro desde setembro): ela viaja junto com a mensagem, não depende de atributo,
 //   de consulta nem de tempo. As duas travas valem; basta uma delas reconhecer.
+//
+// v43 (2026-12-09): AUTOR REAL + inbox_id no espelho do CRM. Antes autor_nome vinha sempre "Elen"
+//   (o proxy envia com o token de admin, e o Chatwoot atribui a saída ao dono do token). Agora o
+//   autor sai da ASSINATURA do texto (*Nome:*) p/ saídas pela tela, com fallbacks; e grava a caixa.
 
 const CW_URL = Deno.env.get("CHATWOOT_URL") ?? "";
 const CW_ACC = Deno.env.get("CHATWOOT_ACCOUNT_ID") ?? "1";
@@ -174,28 +178,47 @@ Deno.serve(async (req) => {
       dealId = (data as any[])?.[0]?.deal_id ?? null;
     }
 
-    // Grava (dedup por chatwoot_message_id).
+    // Dados da caixa (atendente + agente do Chatwoot + instância Evolution) — p/ autor, foto, tarefa e atribuição.
+    const inboxId = conv?.inbox_id ?? inboxIdEvt ?? null;
+    let inbRow: any = null;
+    if (inboxId) {
+      const { data } = await admin.schema("crm").from("crm_atendimento_inbox")
+        .select("user_id, nome, chatwoot_agent_id, evolution_instance").eq("inbox_id", inboxId).maybeSingle();
+      inbRow = data;
+    }
+
+    // AUTOR REAL da mensagem. O proxy envia com o token de admin, então o Chatwoot atribui TODA
+    // saída da tela ao dono do token ("Elen") — body.sender.name é inútil p/ saída. O autor de
+    // verdade é quem CLICOU enviar, que viaja como ASSINATURA no texto (*Nome:*). Ordem p/ saída:
+    //   1) assinatura do texto (respondeu pela tela do Pingo),
+    //   2) bot de plantão (marca invisível U+200B / content_attributes.bot_plantao),
+    //   3) dono da caixa (respondeu pelo WhatsApp Web/celular, sem assinatura),
+    //   4) body.sender.name (fallback). Entrada = nome do cliente (sender.name).
+    const ehBotPlantaoMsg = body?.content_attributes?.bot_plantao === true
+      || body?.message?.content_attributes?.bot_plantao === true
+      || (direcao === "out" && String(conteudo).indexOf(MARCA_BOT) !== -1);
+    let autorNome: string | null = autor || null;
+    if (direcao === "out") {
+      const ass = String(conteudo).match(/^\*([^\n*]+):\*/);
+      if (ass) autorNome = ass[1].trim();
+      else if (ehBotPlantaoMsg) autorNome = "Bot de Plantão";
+      else if (inbRow?.nome) autorNome = inbRow.nome;
+    }
+
+    // Grava (dedup por chatwoot_message_id). Guarda inbox_id (caixa) e o autor real.
     const { error } = await admin.schema("crm").from("crm_atendimento_mensagens").upsert({
       chatwoot_message_id: mid,
       conversation_id: convId,
       deal_id: dealId,
+      inbox_id: inboxId,
       telefone: phone || null,
       direcao,
       conteudo,
-      autor_nome: autor || null,
+      autor_nome: autorNome,
       anexos,
       msg_em: msgEm,
     }, { onConflict: "chatwoot_message_id", ignoreDuplicates: true });
     if (error) { console.error("chatwoot-webhook upsert:", error.message); return new Response("db-error", { status: 200 }); }
-
-    // Dados da caixa (atendente + agente do Chatwoot + instância Evolution) — p/ foto, tarefa e atribuição.
-    const inboxId = conv?.inbox_id;
-    let inbRow: any = null;
-    if (inboxId) {
-      const { data } = await admin.schema("crm").from("crm_atendimento_inbox")
-        .select("user_id, chatwoot_agent_id, evolution_instance").eq("inbox_id", inboxId).maybeSingle();
-      inbRow = data;
-    }
 
     // Foto de perfil (só p/ mensagens do cliente, quando o contato ainda não tem avatar) — instância da caixa.
     if (direcao === "in") await sincronizarFoto(sender?.id, phone, !!sender?.thumbnail, inbRow?.evolution_instance);
