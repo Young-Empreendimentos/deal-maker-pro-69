@@ -120,6 +120,7 @@ Deno.serve(async (req) => {
       const permit = inboxesPermitidos ?? [];
       return convs.filter((c: any) => permit.includes(Number(c.inbox_id)));
     };
+    void meusAgentes;
 
     const payload = await req.json().catch(() => ({} as any));
     const action = String(payload?.action ?? "");
@@ -204,7 +205,7 @@ Deno.serve(async (req) => {
         // Aba "Abertas" = open + pending (conversa a atender); "Resolvidas" = resolved.
         if (status === "resolved") data.payload = data.payload.filter((c: any) => c.status === "resolved");
         else if (status !== "todas") data.payload = data.payload.filter((c: any) => c.status === "open" || c.status === "pending");
-        // Visibilidade por atribuição/caixa (admin vê todas; atribuída segue o atendente).
+        // Visibilidade por caixa (admin vê todas; atendente vê só a própria).
         if (data?.payload) data.payload = filtraVisiveis(data.payload);
         // Resolve a foto de perfil (thumbnail) do contato p/ URL absoluta.
         const absT = (u?: string) => (!u ? u : (u.startsWith("http") ? u : `${CHATWOOT_URL}${u.startsWith("/") ? "" : "/"}${u}`));
