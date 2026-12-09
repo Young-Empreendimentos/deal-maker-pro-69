@@ -1,0 +1,25 @@
+{
+  "//": [
+    "Conferência de tipos SÓ do Bot de Plantão.",
+    "",
+    "Existe porque o `tsc` do projeto inteiro não serve de sensor: o arquivo",
+    "gerado src/integrations/supabase/types.ts está quebrado e enche a saída",
+    "de erro, então ninguém olhava. Resultado: o bot ficou meses com dois",
+    "erros de tipo reais (um `import type` de um nome que o módulo não",
+    "exporta, e um import duplicado), achados só em 08/12/2026, ao rodar o",
+    "tsc apontado para esta pasta.",
+    "",
+    "Roda em `npm run bot:tipos`, e o `bot:check` chama antes dos testes."
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "target": "es2020",
+    "lib": ["es2020", "dom"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["vitest/globals"]
+  },
+  "include": ["src/lib/botPlantao/**/*.ts"]
+}

@@ -10,7 +10,11 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "bot:build": "node scripts/build-n8n-bot.mjs && node scripts/build-n8n-workflow.mjs",
+    "bot:tipos": "tsc -p tsconfig.bot.json",
+    "bot:check": "npm run bot:tipos && vitest run src/lib/botPlantao && node scripts/build-n8n-bot.mjs && node scripts/build-n8n-workflow.mjs && node scripts/validar-n8n.mjs",
+    "bot:exemplos": "node scripts/exemplos-bot.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
