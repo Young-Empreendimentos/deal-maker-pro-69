@@ -109,15 +109,16 @@ Deno.serve(async (req) => {
       inboxesPermitidos = (inbRows ?? []).map((r: any) => Number(r.inbox_id));
       meusAgentes = (inbRows ?? []).map((r: any) => Number(r.chatwoot_agent_id)).filter(Boolean);
     }
-    // Visibilidade p/ não-admin: conversa ATRIBUÍDA só aparece pro atendente atribuído
-    // (permite transferir de uma pessoa p/ outra); sem atribuição, aparece pro dono da caixa.
+    // Visibilidade p/ não-admin: cada atendente vê SÓ a(s) própria(s) caixa(s).
+    // Decisão 09/12/2026 (Elen): antes uma conversa ATRIBUÍDA ao agente aparecia em
+    // QUALQUER caixa (p/ transferir atendimento entre consultores) — isso fazia a caixa
+    // Comercial "vazar" pra quem tinha a atendente ligada lá (ex.: a Joana enxergava o
+    // Comercial da Andreza). Agora é só a própria caixa (cai o "transferir p/ outro
+    // consultor"; admin continua vendo tudo). meusAgentes fica só p/ outras ações.
     const filtraVisiveis = (convs: any[]) => {
       if (isAdmin || !convs) return convs;
-      return convs.filter((c: any) => {
-        const aid = c?.meta?.assignee?.id;
-        if (aid) return meusAgentes.includes(Number(aid));
-        return (inboxesPermitidos ?? []).includes(Number(c.inbox_id));
-      });
+      const permit = inboxesPermitidos ?? [];
+      return convs.filter((c: any) => permit.includes(Number(c.inbox_id)));
     };
 
     const payload = await req.json().catch(() => ({} as any));
