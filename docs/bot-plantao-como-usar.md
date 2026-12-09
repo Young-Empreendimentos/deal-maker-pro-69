@@ -43,6 +43,97 @@ vez" e "Enviar pela Evolution", copiados tal como estão no ar.
 
 ---
 
+## 🔴 A primeira noite no ar: o bot calava a si mesmo (09/12/2026)
+
+✅ Elen, de manhã: *"o bot não funcionou."*
+
+Ela tinha razão, e a causa estava inteira no banco.
+
+### O que aconteceu, minuto a minuto
+
+| Hora | O quê |
+|---|---|
+| 01:20:32 | lead novo escreve na caixa do Diego ("vi seu anúncio sobre a entrada e parcela") |
+| 01:20:49 | o bot consulta `crm.bot_plantao_estado` — ainda limpo |
+| 01:21:31 | o **Chatwoot** dispara a saudação automática ("aguarde um momento…") |
+| 01:21:51 | o bot manda a saudação dele |
+| 01:21:55 | o bot manda a abertura |
+| **01:22:27** | **o lead responde: "Sim gostaria de saber localização"** → bot **mudo** |
+| **01:22:38** | **"E mais a metragem do terreno"** → bot **mudo** |
+| 07:45 | o bom dia não sai (e está certo: o cliente tinha respondido) |
+| 08:34 | o Diego de verdade assume a conversa |
+
+Motivo gravado nas duas: *"a consultora já atende este contato"*. **Ninguém
+além do próprio bot tinha escrito para aquele número.**
+
+### Duas falhas somadas, as duas caladas
+
+**1. O marcador invisível.** Tudo que sai para o cliente leva um `U+200B` no
+fim (posto em `SEPARAR_MENSAGENS`, para a tarefa do Chatwoot não nascer no nome
+do consultor). O log guarda o texto **sem** a marca. A exclusão de
+`bot_plantao_estado` comparava texto com texto:
+
+```sql
+and b.mensagens @> to_jsonb(m.conteudo)   -- nunca batia
+```
+
+Texto com marca nunca é igual a texto sem marca. Então a própria abertura do
+bot voltava como "a consultora respondeu", e **da segunda mensagem em diante o
+bot se calava para sempre**.
+
+> **A lição que fica (vale para qualquer bot da casa):** *identidade de
+> mensagem não se prova por texto, porque quem envia reescreve o texto.*
+> Prova-se pela **marca**, que viaja junto. Agora a marca é o teste principal
+> e a comparação de texto ficou só como rede — normalizando a marca antes.
+
+**2. A saudação automática do Chatwoot.** *"Que bom que se interessou em nosso
+empreendimento aqui em Bagé, aguarde um momento que um de nossos consultores
+irá lhe chamar!"* é disparada em **todo** lead novo como `direcao = 'out'`:
+**211 vezes em 60 dias, 202 telefones**. Ela chega 1 a 3 segundos depois do
+lead — e quem perde essa corrida fica calado para sempre. Naquela noite o bot
+ganhou uma por **57 segundos** e, no outro lead novo, a saudação chegou **3
+segundos** depois da mensagem dele. Isso era sorte, não regra. E a saudação diz
+justamente que um consultor **vai** chamar: é o contrário de "já atende".
+
+### O conserto
+
+`crm.bot_plantao_estado` só conta como "uma pessoa respondeu" a mensagem que
+passa nos três testes — migração `bot_plantao_estado_nao_contar_o_proprio_bot`:
+
+```sql
+and not crm.bot_plantao_tem_marca_do_bot(m.conteudo)        -- saiu do bot
+and not crm.bot_plantao_eh_saudacao_automatica(m.conteudo)  -- é robô do Chatwoot
+and not exists (... to_jsonb(replace(m.conteudo, chr(8203), '')) ...)
+```
+
+### Provado com a noite de verdade
+
+| Caso real | Antes | Agora |
+|---|---|---|
+| o lead que o bot abriu, olhando só o que existia às 01h30 | calava | **responde** |
+| lead novo que só recebeu a saudação automática | calava | **responde** |
+| lead novo de 06/12, idem | calava | **responde** |
+| cliente uruguaio que o Diego está atendendo de verdade | cala | **cala** |
+| contato antigo que dois consultores já trabalharam | cala | **cala** |
+
+E o raio de alcance foi medido antes de aplicar: de **2.547** telefones com
+mensagem de saída, só **16** mudam de resposta — exatamente os que nunca
+tiveram gente do outro lado.
+
+**Sensor novo:** [`sql/bot_plantao_sensor.sql`](../sql/bot_plantao_sensor.sql),
+8 casos, sem telefone nenhum dentro. **Rodar depois de qualquer mexida em
+`bot_plantao_estado`.** O caso 8 é a armadilha em si: ele falha se a comparação
+crua um dia voltar a bater, porque aí a marca sumiu.
+
+### O que isto NÃO explica
+
+A noite foi magra de qualquer jeito: **três leads novos** no total, e só **um**
+era do Diego (o único no ar). Os outros dois eram da Luciane, fora do piloto.
+Dos 57 recados que chegaram na madrugada, **os 57** foram vistos e decididos
+pelo bot — o encanamento está certo, o que estava errado era a decisão.
+
+---
+
 ## ⚠️ A tarefa falsa que a v21 só consertou pela metade
 
 O teste acima achou um defeito que ia entrar no ar junto com o bot.
@@ -711,14 +802,16 @@ caixa **11**; o mapa inteiro está em `PERSONA_POR_INBOX`.
 ## Passo 1 — criar a tabela no banco
 
 Rode `sql/bot_plantao.sql` no SQL Editor do Supabase (ou como migração).
-Cria uma tabela e três funções, já com RLS ligado e acesso só para o n8n:
+Cria uma tabela e cinco funções, já com RLS ligado e acesso só para o n8n:
 
 | O quê | Para quê |
 |---|---|
 | `crm.bot_plantao_log` | uma linha por decisão do bot (inclusive o que ele **não** enviou) |
-| `crm.bot_plantao_estado(telefone)` | a consultora já respondeu esse número? quantas o bot já mandou? |
+| `crm.bot_plantao_estado(telefone)` | uma **pessoa** já respondeu esse número? quantas o bot já mandou? |
 | `crm.bot_plantao_leads_novos(horas)` | fila do outbound: quem entrou no funil e nunca trocou mensagem |
 | `crm.bot_plantao_followup_manha()` | quem o bot atendeu no plantão e **não respondeu** |
+| `crm.bot_plantao_tem_marca_do_bot(texto)` | essa saída é do próprio bot? (o `U+200B` no fim) |
+| `crm.bot_plantao_eh_saudacao_automatica(texto)` | é o robô do Chatwoot, não gente |
 
 Para desfazer: `sql/bot_plantao_reverter.sql`.
 
@@ -727,6 +820,13 @@ Conferir que ficou de pé:
 ```sql
 select * from crm.bot_plantao_estado('5553999112233');
 -- deve voltar: ja_respondeu | ja_enviadas
+```
+
+⚠️ **Depois de qualquer mexida em `bot_plantao_estado`, rode o sensor:**
+
+```sql
+-- sql/bot_plantao_sensor.sql — 8 casos, nenhum telefone de verdade dentro.
+-- Silêncio = passou. Qualquer caso errado levanta exceção.
 ```
 
 ## Passo 2 — importar o fluxo
@@ -869,7 +969,7 @@ group by 1 order by 1 desc;
 |---|---|
 | `expediente: o consultor atende` | fora da janela 18h-8h / 12h-13h30 |
 | `almoço: volta às 13h30` | não é silêncio: ele avisa e deixa o gancho |
-| `a consultora já atende este contato` | ela já respondeu esse número antes |
+| `a consultora já atende este contato` | uma **pessoa** já respondeu esse número antes. Mensagem do próprio bot e saudação automática do Chatwoot **não** contam — contaram até 09/12/2026, e era o que calava o bot ([o que aconteceu](#-a-primeira-noite-no-ar-o-bot-calava-a-si-mesmo-09122026)) |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
 | `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |

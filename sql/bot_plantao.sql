@@ -60,10 +60,62 @@ grant usage, select on sequence crm.bot_plantao_log_id_seq to service_role;
 -- ============================================================================
 -- Estado do telefone, numa chamada só (o n8n pede isto antes de decidir).
 --
---   ja_respondeu  -> a consultora já falou com esse número alguma vez?
---                    Mensagem do próprio bot NÃO conta.
+--   ja_respondeu  -> uma PESSOA já falou com esse número alguma vez?
+--                    Mensagem do próprio bot NÃO conta. Resposta automática
+--                    do Chatwoot NÃO conta.
 --   ja_enviadas   -> quantas mensagens o bot já mandou nas últimas 12 horas.
+--
+-- ⚠️ A NOITE DE 08→09/12/2026: O BOT CALAVA A SI MESMO
+-- ------------------------------------------------------
+-- Primeira noite no ar. O bot abriu UMA conversa (01h21), o lead respondeu
+-- duas vezes em menos de um minuto — e o bot ficou mudo nas duas, com o
+-- motivo "a consultora já atende este contato". Ninguém além dele tinha
+-- escrito para aquele número.
+--
+-- Eram DUAS falhas somadas, as duas da mesma classe: silenciosa, com o
+-- fluxo terminando verde.
+--
+--  1. **O marcador invisível.** O que sai para o cliente leva um U+200B no
+--     fim (posto em `SEPARAR_MENSAGENS`, para a tarefa do Chatwoot não
+--     nascer no nome do consultor). O log guarda o texto SEM a marca. A
+--     exclusão aqui comparava texto com texto — e texto com marca nunca é
+--     igual a texto sem marca. Então a própria abertura do bot voltava
+--     como "a consultora respondeu", e ele se calava para sempre.
+--
+--     A lição que fica: *identidade de mensagem não se prova por texto,
+--     porque quem envia reescreve o texto.* Prova-se pela MARCA, que viaja
+--     junto. Por isso o marcador virou o teste principal, e a comparação
+--     de texto ficou só como rede — agora normalizando a marca antes.
+--
+--  2. **A saudação automática.** "Que bom que se interessou em nosso
+--     empreendimento... aguarde um momento que um de nossos consultores
+--     irá lhe chamar!" é disparada pelo Chatwoot em TODO lead novo, como
+--     `direcao = 'out'`: 211 vezes em 60 dias, 202 telefones. Ela chegava
+--     3 segundos depois do lead naquela noite, e quem perde essa corrida é
+--     calado para sempre. O bot ganhou uma por 57 segundos e perdeu outra
+--     por 3 — isso era sorte, não regra. E a saudação diz justamente que
+--     um consultor VAI chamar: é o contrário de "já atende".
 -- ============================================================================
+
+-- A saudação automática do Chatwoot, que não é ninguém atendendo.
+-- `%` no fim tolera espaço/emoji; `%` no meio tolera a cidade mudar.
+create or replace function crm.bot_plantao_eh_saudacao_automatica(p_texto text)
+returns boolean
+language sql
+immutable
+as $$
+  select coalesce(p_texto, '') like
+    'Que bom que se interessou em nosso empreendimento%irá lhe chamar!%';
+$$;
+
+-- A mensagem saiu do bot? A marca invisível viaja junto com o texto.
+create or replace function crm.bot_plantao_tem_marca_do_bot(p_texto text)
+returns boolean
+language sql
+immutable
+as $$
+  select position(chr(8203) in coalesce(p_texto, '')) > 0;
+$$;
 
 create or replace function crm.bot_plantao_estado(p_telefone text)
 returns table (ja_respondeu boolean, ja_enviadas integer)
@@ -86,21 +138,35 @@ as $$
       from crm.crm_atendimento_mensagens m, suf
       where m.direcao = 'out'
         and right(regexp_replace(m.telefone, '\D', '', 'g'), 8) = suf.s
+        -- 1. saiu do bot: a marca invisível prova, o texto não
+        and not crm.bot_plantao_tem_marca_do_bot(m.conteudo)
+        -- 2. é a resposta automática do Chatwoot, não uma pessoa
+        and not crm.bot_plantao_eh_saudacao_automatica(m.conteudo)
+        -- 3. rede antiga: o texto bate com o que o bot registrou no log.
+        --    Tira a marca antes de comparar, senão nunca bate.
         and not exists (
           select 1 from crm.bot_plantao_log b
           where b.enviou = true
             and right(regexp_replace(b.telefone, '\D', '', 'g'), 8) = suf.s
-            and b.mensagens @> to_jsonb(m.conteudo)
+            and b.mensagens @> to_jsonb(replace(m.conteudo, chr(8203), ''))
         )
     ) as ja_respondeu,
     coalesce((select sum(n)::int from do_bot), 0) as ja_enviadas;
 $$;
 
 comment on function crm.bot_plantao_estado(text) is
-  'Bot de Plantão · Diz se a consultora já respondeu esse telefone (mensagem do bot não conta) e quantas mensagens o bot já mandou nas últimas 12h. Chamada pelo n8n antes de decidir.';
+  'Bot de Plantão · Diz se uma PESSOA já respondeu esse telefone (mensagem do próprio bot e saudação automática do Chatwoot não contam) e quantas mensagens o bot já mandou nas últimas 12h. Chamada pelo n8n antes de decidir.';
+comment on function crm.bot_plantao_eh_saudacao_automatica(text) is
+  'Bot de Plantão · A resposta automática do Chatwoot a lead novo ("aguarde um momento que um de nossos consultores irá lhe chamar"). Não é atendimento humano.';
+comment on function crm.bot_plantao_tem_marca_do_bot(text) is
+  'Bot de Plantão · A mensagem leva o U+200B que o bot gruda no fim de tudo que envia. Serve de identidade: o texto sozinho não prova, porque o envio reescreve o texto.';
 
 revoke all on function crm.bot_plantao_estado(text) from public, anon, authenticated;
 grant execute on function crm.bot_plantao_estado(text) to service_role;
+revoke all on function crm.bot_plantao_eh_saudacao_automatica(text) from public, anon, authenticated;
+grant execute on function crm.bot_plantao_eh_saudacao_automatica(text) to postgres, service_role;
+revoke all on function crm.bot_plantao_tem_marca_do_bot(text) from public, anon, authenticated;
+grant execute on function crm.bot_plantao_tem_marca_do_bot(text) to postgres, service_role;
 
 notify pgrst, 'reload schema';
 
