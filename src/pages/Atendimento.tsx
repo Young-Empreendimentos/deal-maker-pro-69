@@ -436,12 +436,15 @@ export default function Atendimento() {
     return out;
   }, [agenda, busca, contatos]);
 
-  // Atendentes existentes (p/ o filtro do admin).
+  // Atendentes/caixas p/ o filtro do admin. Lista TODAS as caixas (inboxesEnvio = todas, p/ admin),
+  // não só quem tem conversa carregada agora — assim o admin sempre vê Diego, Carolini, Helen, Joana,
+  // Comercial Erico, Bernardo, Luciane etc. no filtro. Soma quem está ATRIBUÍDO nas conversas abertas.
   const atendentes = useMemo(() => {
     const s = new Set<string>();
+    for (const i of inboxesEnvio) { if (i.nome) s.add(i.nome); }
     for (const c of convs) { const n = (c as any).atendente_nome; if (n) s.add(n); }
     return Array.from(s).sort();
-  }, [convs]);
+  }, [convs, inboxesEnvio]);
 
   const filtered = useMemo(() => {
     const me = user?.email?.toLowerCase();
