@@ -371,7 +371,9 @@ Deno.serve(async (req) => {
       case "start_conversation": {
         const digits = String(payload.phone ?? "").replace(/[^0-9]/g, "");
         // Exige o código do país (NÃO assume 55) — evita mandar mensagem pro país errado.
-        if (digits.length < 12) return J({ error: "Inclua o código do país no número (ex.: 55 para o Brasil). Ex.: 55 51 99999-9999" }, 400);
+        // Mínimo 11 dígitos: Uruguai é +598 + 8 = 11 (antes exigia 12 e barrava TODO lead uruguaio,
+        // ex.: Mathias/Diego — o "Conversar" caía na busca e abria outro lead). Brasil tem 12-13.
+        if (digits.length < 11) return J({ error: "Inclua o código do país no número (ex.: 55 para o Brasil). Ex.: 55 51 99999-9999" }, 400);
         const phone = "+" + digits;
         const nome = String(payload.name ?? "").trim() || phone;
         const suf = digits.slice(-8);
