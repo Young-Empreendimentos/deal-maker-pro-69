@@ -378,7 +378,12 @@ Deno.serve(async (req) => {
         const inboxesResp = await cw(`/inboxes`, { method: "GET" });
         const inboxes = (inboxesResp?.payload ?? []).filter((i: any) => i.name !== "Pingolead (teste)");
         const wantedInbox = Number(payload.inbox_id) || 0;
+        // Sem caixa escolhida: prefere a CAIXA DE QUEM CHAMA (não-admin). Assim o "Conversar" numa
+        // negociação abre a conversa do PRÓPRIO atendente, não a de outra caixa com o mesmo número
+        // (o mesmo cliente pode ter negociação/conversa em caixas diferentes — ex.: lead duplicado).
+        const minhaCaixa = (!isAdmin && inboxesPermitidos && inboxesPermitidos.length) ? inboxesPermitidos[0] : 0;
         const wa = (wantedInbox ? inboxes.find((i: any) => Number(i.id) === wantedInbox) : null)
+          ?? (minhaCaixa ? inboxes.find((i: any) => Number(i.id) === minhaCaixa) : null)
           ?? inboxes.find((i: any) => /whatsapp/i.test(String(i.channel_type ?? ""))) ?? inboxes[0];
         if (!wa) return J({ error: "Nenhum inbox de WhatsApp encontrado. Conecte o número primeiro." }, 400);
 
@@ -397,7 +402,11 @@ Deno.serve(async (req) => {
           const ccResp = await cw(`/contacts/${contactId}/conversations`, { method: "GET" }).catch(() => null);
           const convs = ((ccResp?.payload ?? ccResp?.data?.payload ?? ccResp) ?? []);
           const arr = Array.isArray(convs) ? convs : [];
-          const existing = arr.find((c: any) => Number(c.inbox_id) === Number(wa.id));
+          // Prefere a conversa na caixa de QUEM CHAMA (não-admin); senão, na caixa de envio (wa).
+          const existing = ((!isAdmin && inboxesPermitidos && inboxesPermitidos.length)
+              ? arr.find((c: any) => inboxesPermitidos!.includes(Number(c.inbox_id)))
+              : null)
+            ?? arr.find((c: any) => Number(c.inbox_id) === Number(wa.id));
           if (existing?.id) return J({ ok: true, conversation_id: existing.id, reused: true, inbox_id: existing.inbox_id ?? wa.id, phone });
         }
 
