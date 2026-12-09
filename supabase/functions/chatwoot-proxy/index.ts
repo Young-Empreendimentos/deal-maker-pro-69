@@ -140,39 +140,69 @@ Deno.serve(async (req) => {
       // Lista conversas. status: open|resolved|pending|todas ; "todas" = tudo (usado na busca).
       case "list_conversations": {
         const status = String(payload.status ?? "open");
-        // O Chatwoot pagina de 25 em 25. A lista normal (poll) pega só a 1ª página (leve, não
-        // sobrecarrega o Chatwoot); a BUSCA (status="todas") varre várias páginas p/ achar antigas.
-        // "todas" (busca) varre TODAS as paginas, guiada pelo all_count do Chatwoot,
-        // e re-tenta cada pagina que falhar (dedupe por id). O poll pega so a 1a pagina.
-        // "open" (poll a cada 6s) pega só a 1ª página (leve). "resolved" e "todas"
-        // varrem TODAS as páginas — resolvidas antigas ficam nas páginas seguintes.
-        const soUmaPagina = status === "open";
+        // O Chatwoot pagina de 25 em 25.
+        // • "Abertas" (open+pending): PAGINA sob demanda — o app pede max_pages e mostra "Carregar
+        //   mais 25". has_more avisa que ainda há abertas além das carregadas. (Antes pegava só a
+        //   1ª página e, em dia cheio, as abertas quietas caíam fora e SUMIAM da tela.)
+        // • "resolved"/"todas" (busca): varrem status=all por TODAS as páginas (resolvidas antigas
+        //   ficam nas páginas seguintes), guiadas pelo all_count.
+        const maxPages = Math.min(Math.max(Number(payload.max_pages) || 1, 1), 12);
         const porId = new Map<number, any>();
-        let allCount = Infinity;
-        for (let p = 1; p <= 12 && (p - 1) * 25 < allCount; p++) {
-          let arr: any[] | null = null;
-          for (let tent = 0; tent < 2 && arr === null; tent++) {
-            try {
-              const raw = await cw(`/conversations?status=all&page=${p}`, { method: "GET" });
-              const d = raw?.data ?? raw;
-              arr = Array.isArray(d?.payload) ? d.payload : [];
-              if (p === 1 && typeof d?.meta?.all_count === "number") allCount = d.meta.all_count;
-            } catch (e) {
-              if (soUmaPagina || p === 1) throw e; // poll/1a pagina falhando = Chatwoot fora; avisa.
-              arr = null; // paginas seguintes: re-tenta e, se nao vier, usa o que ja tem
-              await new Promise((r) => setTimeout(r, 400 * (tent + 1)));
+        let hasMore = false;
+
+        if (status === "resolved" || status === "todas") {
+          let allCount = Infinity;
+          for (let p = 1; p <= 12 && (p - 1) * 25 < allCount; p++) {
+            let arr: any[] | null = null;
+            for (let tent = 0; tent < 2 && arr === null; tent++) {
+              try {
+                const raw = await cw(`/conversations?status=all&page=${p}`, { method: "GET" });
+                const d = raw?.data ?? raw;
+                arr = Array.isArray(d?.payload) ? d.payload : [];
+                if (p === 1 && typeof d?.meta?.all_count === "number") allCount = d.meta.all_count;
+              } catch (e) {
+                if (p === 1) throw e; // 1a pagina falhando = Chatwoot fora; avisa.
+                arr = null; // paginas seguintes: re-tenta e, se nao vier, usa o que ja tem
+                await new Promise((r) => setTimeout(r, 400 * (tent + 1)));
+              }
             }
+            if (arr === null) break;
+            for (const c of arr) porId.set((c as any).id, c);
+            if (arr.length < 25) break;
           }
-          if (arr === null) break;
-          for (const c of arr) porId.set((c as any).id, c);
-          if (soUmaPagina || arr.length < 25) break;
+        } else {
+          // "Abertas" = open + pending. Pagina as ABERTAS (status=open) conforme max_pages; as
+          // "pending" (poucas) entram sempre pela 1ª página. has_more = a última página pedida veio cheia.
+          for (let p = 1; p <= maxPages; p++) {
+            let arr: any[] | null = null;
+            for (let tent = 0; tent < 2 && arr === null; tent++) {
+              try {
+                const raw = await cw(`/conversations?status=open&page=${p}`, { method: "GET" });
+                const d = raw?.data ?? raw;
+                arr = Array.isArray(d?.payload) ? d.payload : [];
+              } catch (e) {
+                if (p === 1) throw e; // 1a pagina falhando = Chatwoot fora; avisa.
+                arr = null;
+                await new Promise((r) => setTimeout(r, 400 * (tent + 1)));
+              }
+            }
+            if (arr === null) break;
+            for (const c of arr) porId.set((c as any).id, c);
+            if (arr.length < 25) { hasMore = false; break; }
+            hasMore = (p === maxPages); // encheu a última página pedida → ainda há mais pra carregar
+          }
+          // pending (geralmente poucas): traz a 1ª página e mescla (não afeta has_more).
+          try {
+            const raw = await cw(`/conversations?status=pending&page=1`, { method: "GET" });
+            const d = raw?.data ?? raw;
+            for (const c of (Array.isArray(d?.payload) ? d.payload : [])) porId.set((c as any).id, c);
+          } catch { /* pending é bônus; ignora falha */ }
         }
+
         const data: any = { payload: [...porId.values()] };
         // Aba "Abertas" = open + pending (conversa a atender); "Resolvidas" = resolved.
-        if (status !== "todas") {
-          data.payload = data.payload.filter((c: any) =>
-            status === "resolved" ? c.status === "resolved" : (c.status === "open" || c.status === "pending"));
-        }
+        if (status === "resolved") data.payload = data.payload.filter((c: any) => c.status === "resolved");
+        else if (status !== "todas") data.payload = data.payload.filter((c: any) => c.status === "open" || c.status === "pending");
         // Visibilidade por atribuição/caixa (admin vê todas; atribuída segue o atendente).
         if (data?.payload) data.payload = filtraVisiveis(data.payload);
         // Resolve a foto de perfil (thumbnail) do contato p/ URL absoluta.
@@ -187,7 +217,7 @@ Deno.serve(async (req) => {
           (c as any).atendente_nome = c?.meta?.assignee?.name ?? inbAtendente[Number(c.inbox_id)] ?? null;
         }
         await anexaNomeCrm(data?.payload);
-        return J({ ok: true, data });
+        return J({ ok: true, data, has_more: hasMore });
       }
 
       case "get_messages": {

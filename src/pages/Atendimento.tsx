@@ -109,6 +109,11 @@ export default function Atendimento() {
   const [convs, setConvs] = useState<CwConversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [carregandoMais, setCarregandoMais] = useState(false); // ainda baixando as demais páginas (nada é escondido)
+  // Paginação da aba "Abertas": o app pede N páginas (25 cada) e mostra "Carregar mais 25".
+  // Antes a tela trazia só a 1ª página (25) e, em dia cheio, as abertas quietas caíam fora e SUMIAM.
+  const paginasRef = useRef(1);                               // quantas páginas de abertas carregar (poll e load respeitam)
+  const [temMais, setTemMais] = useState(false);             // Chatwoot ainda tem abertas além das carregadas
+  const [carregandoPagina, setCarregandoPagina] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [selId, setSelId] = useState<number | null>(() => {
     try { const s = sessionStorage.getItem("atendimento_sel"); return s ? Number(s) : null; } catch { return null; }
@@ -181,7 +186,9 @@ export default function Atendimento() {
       // só as recentes de forma global (leve) e MESCLA: atualiza/insere sem derrubar as antigas já
       // carregadas. A exibição é ordenada por atividade (ver "filtered"), então a ordem não quebra.
       if (silent) {
-        const r = await chatwoot.listConversations(statusTab, "all", 2);
+        // Mantém atualizadas TODAS as páginas já carregadas (não só a 1ª) — senão o "Carregar mais"
+        // seria desfeito pelo poll. Mescla sem derrubar as antigas.
+        const r = await chatwoot.listConversations(statusTab, "all", Math.max(2, paginasRef.current));
         if (seq === loadSeq.current) {
           const recentes = r.data?.payload ?? [];
           setConvs((prev) => {
@@ -190,6 +197,7 @@ export default function Atendimento() {
             return [...porId.values()];
           });
           setErro(null);
+          setTemMais(!!r.has_more);
         }
         return;
       }
@@ -206,15 +214,36 @@ export default function Atendimento() {
           }
         })
         .catch(() => { /* ignora: o load completo resolve */ });
-      const r = await chatwoot.listConversations(statusTab, "all");
+      const r = await chatwoot.listConversations(statusTab, "all", statusTab === "open" ? paginasRef.current : undefined);
       fullChegou = true;
-      if (seq === loadSeq.current) { setConvs(r.data?.payload ?? []); setErro(null); }
+      if (seq === loadSeq.current) { setConvs(r.data?.payload ?? []); setErro(null); setTemMais(!!r.has_more); }
     } catch (e) {
       if (seq === loadSeq.current) setErro((e as Error).message);
     } finally {
       if (seq === loadSeq.current) { if (!silent) setLoading(false); setCarregandoMais(false); }
     }
   }, [statusTab]);
+
+  // "Carregar mais 25": pede a próxima página de abertas e MESCLA (não derruba as já carregadas).
+  const carregarMais = useCallback(async () => {
+    const prox = paginasRef.current + 1;
+    setCarregandoPagina(true);
+    try {
+      const r = await chatwoot.listConversations("open", "all", prox);
+      const novas = r.data?.payload ?? [];
+      setConvs((prev) => {
+        const porId = new Map(prev.map((c) => [c.id, c]));
+        for (const c of novas) porId.set(c.id, c);
+        return [...porId.values()];
+      });
+      paginasRef.current = prox;
+      setTemMais(!!r.has_more);
+    } catch {
+      toast({ title: "Não consegui carregar mais conversas. Tente de novo.", variant: "destructive" });
+    } finally {
+      setCarregandoPagina(false);
+    }
+  }, [toast]);
 
   const loadMsgs = useCallback(async (id: number, silent = false) => {
     if (!silent) setCarregandoMsgs(true);
@@ -907,6 +936,19 @@ export default function Atendimento() {
                       </button>
                     );
                   })
+                )}
+                {/* "Carregar mais 25": aparece no fim das abertas quando o Chatwoot ainda tem mais.
+                    Assim nenhuma conversa aberta some da tela em dia cheio. */}
+                {!buscaAtiva && statusTab === "open" && temMais && !carregandoMais && listaExibida.length > 0 && (
+                  <button
+                    onClick={carregarMais}
+                    disabled={carregandoPagina}
+                    className="w-full flex items-center justify-center gap-2 py-3 text-xs font-medium text-primary hover:bg-muted/50 transition-colors border-t disabled:opacity-60"
+                  >
+                    {carregandoPagina
+                      ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando…</>
+                      : "Carregar mais 25"}
+                  </button>
                 )}
                 {/* Nada é escondido: enquanto o resto das páginas carrega, avisa (mesmo com a lista ainda
                     vazia — ex.: Resolvidas, cuja 1ª página é quase toda Financeiro/filtrada). */}
