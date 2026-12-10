@@ -9,14 +9,20 @@ import { decidirSemIA, decidirBomDia, concluir, preparar } from "./n8nEntry";
  * pelo Diego, para a primeira mensagem errada atingir uma conversa e não
  * seis. Ter persona cadastrada NÃO basta.
  *
- * ✅ Elen (10/12/2026): *"Sim, alarga"* — o piloto acabou, os seis entram.
- * O motivo foi o contrário do esperado: em duas noites no ar a caixa do
- * Diego recebeu UM lead novo fora do horário. O bot não estava errado,
- * estava faminto.
+ * ✅ Elen (10/12/2026): *"Sim, alarga"*, e no mesmo dia *"vamos deixar hoje
+ * o diego, o bernardo e a luciane"* — os três do Morada da Coxilha.
+ * O motivo de alargar foi o contrário do esperado: em duas noites no ar a
+ * caixa do Diego recebeu UM lead novo fora do horário. O bot não estava
+ * errado, estava faminto.
  *
- * Este arquivo continua sendo o sensor da lista: pega chave escrita errado
- * (que calaria o bot sem ninguém notar) e prova que a trava ainda funciona
- * para quem for tirado do ar.
+ * Este arquivo é o sensor da lista: pega chave escrita errado (que calaria o
+ * bot sem ninguém notar), prova que quem está no ar fala e quem está fora
+ * cala, e que a trava funciona para quem for tirado.
+ *
+ * ⚠️ Os casos são DERIVADOS de NO_AR, não repetidos à mão. A lista mudou
+ * duas vezes no mesmo dia; na primeira, três arquivos guardavam a lista
+ * velha e acusaram falha que não era falha. Só a primeira asserção abaixo
+ * é escrita à mão, e é ela que obriga a mudança a ser uma decisão.
  */
 
 /** 22h de quinta, 03/12/2026 (BRT = UTC-3). Fora do expediente. */
@@ -24,7 +30,12 @@ const NOITE = "2026-12-04T01:00:00Z";
 /** 7h45 de quinta — a janela do bom dia. */
 const MANHA = "2026-12-03T10:45:00Z";
 
-const TODOS = ["diego", "bernardo", "luciane", "helen", "joana", "andreza"];
+/** A única lista escrita à mão: muda quando a Elen decide, não antes. */
+const ESPERADO_NO_AR = ["bernardo", "diego", "luciane"];
+
+/** Quem está no ar e quem não está — derivado, nunca repetido. */
+const NO_AR_HOJE = [...NO_AR];
+const FORA_HOJE = Object.keys(PERSONAS).filter((c) => !NO_AR.includes(c));
 
 const leadNovo = (consultora: string) => ({
   consultora,
@@ -50,10 +61,17 @@ function foraDoAr<T>(chave: string, corpo: () => T): T {
 }
 
 describe("o piloto: só quem está no ar fala", () => {
-  it("hoje os seis estão no ar", () => {
+  it("hoje estão no ar os três do Morada da Coxilha", () => {
     // Se este teste quebrar, alguém mexeu na lista. Pode ser de propósito
     // — mas é para ser uma decisão, não um descuido.
-    expect([...NO_AR].sort()).toEqual([...TODOS].sort());
+    expect([...NO_AR].sort()).toEqual(ESPERADO_NO_AR);
+  });
+
+  it("quem está no ar hoje fala do mesmo empreendimento", () => {
+    // O recorte de 10/12 não foi por acaso: os três são do Morada. Se
+    // alguém do Érico entrar sem a Elen pedir, isto acusa.
+    const casas = new Set(NO_AR_HOJE.map((c) => PERSONAS[c].empreendimento));
+    expect([...casas]).toEqual(["Morada da Coxilha"]);
   });
 
   it("todo mundo em NO_AR tem persona cadastrada", () => {
@@ -63,17 +81,26 @@ describe("o piloto: só quem está no ar fala", () => {
     }
   });
 
-  it("nenhuma persona cadastrada ficou de fora sem querer", () => {
-    for (const chave of Object.keys(PERSONAS)) {
-      expect(NO_AR, `"${chave}" tem persona mas está mudo`).toContain(chave);
+  it("quem está fora tem persona pronta, só não foi solto ainda", () => {
+    // Estar fora é decisão, não falta de cadastro. Se um dia a Elen soltar,
+    // é uma linha — e este teste garante que não falta mais nada.
+    for (const chave of FORA_HOJE) {
+      expect(PERSONAS[chave], `"${chave}" nem persona tem`).toBeDefined();
+      expect(PERSONAS[chave].email).toMatch(/@youngempreendimentos\.com\.br$/);
     }
   });
 
-  it.each(TODOS)("%s fala quando o lead escreve de noite", (consultora) => {
+  it.each(NO_AR_HOJE)("%s fala quando o lead escreve de noite", (consultora) => {
     expect(falou(decidirSemIA(leadNovo(consultora)))).toBe(true);
   });
 
-  it.each(TODOS)("%s cala na hora em que sai do ar", (consultora) => {
+  it.each(FORA_HOJE)("%s não está no ar hoje, e cala", (consultora) => {
+    const d = decidirSemIA(leadNovo(consultora));
+    expect(falou(d)).toBe(false);
+    expect(d.motivo).toContain("ainda não está no ar");
+  });
+
+  it.each(NO_AR_HOJE)("%s cala na hora em que sai do ar", (consultora) => {
     // A trava não some por estar todo mundo solto: é ela que segura o dia
     // em que a Elen quiser tirar uma pessoa.
     foraDoAr(consultora, () => {

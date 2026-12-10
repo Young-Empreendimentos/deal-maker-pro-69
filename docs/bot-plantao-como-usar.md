@@ -3,10 +3,10 @@
 Passo a passo para colocar no ar. O projeto e as decisões estão em
 [bot-plantao-comercial.md](bot-plantao-comercial.md); aqui é só a operação.
 
-> 🔴 **NO AR DE VERDADE desde 08/12/2026 — e para OS SEIS desde 10/12/2026.**
+> 🔴 **NO AR DE VERDADE desde 08/12/2026 — e para TRÊS desde 10/12/2026.**
 > ✅ Elen: *"vamos ativar hj de noite para o diego, a partir das 18h."*
-> ✅ Elen (10/12/2026): *"Sim, alarga"* — Diego, Bernardo, Luciane, Helen,
-> Joana e Andreza. Ver a seção do alargamento logo abaixo.
+> ✅ Elen (10/12/2026): *"vamos deixar hoje o diego, o bernardo e a luciane"*
+> — os três do Morada. Ver a seção do alargamento logo abaixo.
 > O ensaio e a sombra estão **desligados** nos quatro fluxos. Da janela da noite
 > em diante, o que o bot decide **sai no WhatsApp do cliente**.
 >
@@ -18,9 +18,18 @@ Passo a passo para colocar no ar. O projeto e as decisões estão em
 > depois.** Ensaio ligado com sombra desligada é o bot falando de verdade com
 > gente que não está no piloto.
 
-## 👥 O piloto acabou: os seis entraram (10/12/2026)
+## 👥 O piloto cresceu: os três do Morada entraram (10/12/2026)
 
-O motivo foi o contrário do que a gente esperava. Em **duas noites no ar**, a
+✅ Elen: *"Sim, alarga"* e, logo depois, *"vamos deixar hoje o diego, o
+bernardo e a luciane"*. **No ar hoje: Diego, Bernardo e Luciane** — os três
+do Morada da Coxilha. Helen, Joana e Andreza (Érico Veríssimo) têm persona
+pronta e entram depois.
+
+O recorte em três é o mesmo cuidado do piloto, numa escala maior: hoje é a
+primeira noite com mais de uma pessoa, e os três falam do **mesmo**
+empreendimento. Se sair alguma coisa torta, sai num texto só, não em dois.
+
+O motivo de alargar foi o contrário do que a gente esperava. Em **duas noites no ar**, a
 caixa do Diego recebeu **um** lead novo fora do horário — o João Victor, à
 1h20 de 09/12. Na noite de 09→10/12 foram **341 decisões e zero envios**, e
 não por defeito: das 5 mensagens que caíram na caixa dele, todas eram de dois
@@ -729,9 +738,9 @@ cadastros dos últimos 30 dias:
 
 | Caixa | Quem atende | Leads em 30 dias | Tem persona? |
 |---|---|---|---|
-| 3 | Helen | 172 | sim — **no ar** |
-| 4 | Joana | 147 | sim — **no ar** |
-| 5 | Comercial Erico (Andreza) | 159 | sim — **no ar** |
+| 3 | Helen | 172 | sim — aguardando |
+| 4 | Joana | 147 | sim — aguardando |
+| 5 | Comercial Erico (Andreza) | 159 | sim — aguardando |
 | 11 | **Diego** | 52 | sim — **no ar** |
 | 12 | Carolini | **205** | ❌ não |
 | 14 | Andreice | 14 | ❌ não |

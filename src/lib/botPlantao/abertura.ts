@@ -205,26 +205,25 @@ export const PERSONAS: Record<string, Persona> = {
  * não seis. Para soltar mais gente, acrescente a chave aqui — é a única
  * linha que muda, e o n8n não precisa ser tocado.
  *
- * ✅ Elen (10/12/2026): *"Sim, alarga"* — os seis entram.
+ * ✅ Elen (10/12/2026): *"Sim, alarga"* — e, no mesmo dia, *"vamos deixar
+ * hoje o diego, o bernardo e a luciane"*. **Os três do Morada da Coxilha.**
  *
- * O motivo foi o contrário do esperado: em duas noites no ar a caixa do
- * Diego recebeu **um** lead novo fora do horário. O bot não estava errado,
- * estava faminto — esperar "uma noite limpa" só com ele levaria semanas.
- * No mesmo período caíram leads fora do horário nas caixas do Bernardo e
- * da Joana, que estavam caladas.
+ * O motivo de alargar foi o contrário do esperado: em duas noites no ar a
+ * caixa do Diego recebeu **um** lead novo fora do horário. O bot não estava
+ * errado, estava faminto — esperar "uma noite limpa" só com ele levaria
+ * semanas. No mesmo período caíram leads fora do horário nas caixas do
+ * Bernardo e da Joana, que estavam caladas.
+ *
+ * O recorte em três é o mesmo cuidado de antes, numa escala maior: a noite
+ * de hoje é a primeira com mais de uma pessoa, e os três falam do MESMO
+ * empreendimento. Se sair alguma coisa torta, sai num texto só, não em dois.
+ * O Érico Veríssimo (helen, joana, andreza) entra depois.
  *
  * Alargar sozinho seria temerário, porque quem escreve nas caixas nem
  * sempre é cliente. Entra junto a trava de [[remetente.ts]]: robô e linha
  * interna da Young não ganham "boa noite, tudo bem?".
  */
-export const NO_AR: string[] = [
-  "diego",
-  "bernardo",
-  "luciane",
-  "helen",
-  "joana",
-  "andreza",
-];
+export const NO_AR: string[] = ["diego", "bernardo", "luciane"];
 
 /** O bot pode falar no nome dessa pessoa? */
 export function estaNoAr(chave: string): boolean {

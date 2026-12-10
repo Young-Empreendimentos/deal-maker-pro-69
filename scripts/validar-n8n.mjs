@@ -982,9 +982,13 @@ for (const arquivo of ARQUIVOS) {
     }
 
     // ⚠️ O PILOTO. Ter persona não basta: só quem está em NO_AR fala.
-    // Desde 10/12/2026 os seis estão no ar ("Sim, alarga"), então o que este
-    // bloco confere virou o contrário: cada um fala, e fala do empreendimento
-    // CERTO. Trocar o Morada pelo Érico numa caixa é o erro caro aqui.
+    // Quem está no ar tem que falar — e falar do empreendimento CERTO, que
+    // é o erro caro aqui (trocar o Morada pelo Érico numa caixa). Quem está
+    // fora tem que calar dizendo por quê.
+    //
+    // Quem é quem vem de NO_AR, lido do bloco gerado: a lista mudou duas
+    // vezes em 10/12/2026 e este bloco não pode ser mais um lugar onde ela
+    // está escrita à mão.
     {
       const CAIXA = { helen: 3, joana: 4, andreza: 5, diego: 11, bernardo: 15, luciane: 17 };
       const CASA = {
@@ -1012,7 +1016,7 @@ for (const arquivo of ARQUIVOS) {
             (j.enviar === false ? ok : erro)(
               `  e mesmo assim não envia (enviar = ${j.enviar})`,
             );
-          } else {
+          } else if (NO_AR.includes(consultora)) {
             const dito = (j.mensagens || []).join(" ");
             (!calou ? ok : erro)(
               `${consultora} está no ar -> ${calou ? `CALOU (errado! ${j.motivo})` : "fala"}`,
@@ -1021,6 +1025,13 @@ for (const arquivo of ARQUIVOS) {
             const errada = certa === "Morada da Coxilha" ? "Érico Veríssimo" : "Morada da Coxilha";
             (dito.includes(certa) && !dito.includes(errada) ? ok : erro)(
               `  e fala do ${certa}${dito.includes(errada) ? ` — MAS CITOU O ${errada}!` : ""}`,
+            );
+          } else {
+            (calou ? ok : erro)(
+              `${consultora} NÃO está no ar -> ${calou ? "cala" : "FALOU (errado!)"}`,
+            );
+            (String(j.motivo || "").includes("ainda não está no ar") ? ok : erro)(
+              `  e o log diz por quê [${j.motivo}]`,
             );
           }
         } catch (e) {
@@ -1254,14 +1265,10 @@ for (const arquivo of ARQUIVOS) {
     // Os seis estão no ar desde 10/12/2026, e o aviso de visita tem que ir
     // para a caixa de e-mail CERTA. Mandar a visita do Érico para o Diego é
     // o erro que ninguém vê no log — só o consultor que não recebeu.
-    const porConsultor = [
-      ["diego", "diego@youngempreendimentos.com.br"],
-      ["bernardo", "bernardo@youngempreendimentos.com.br"],
-      ["luciane", "luciane@youngempreendimentos.com.br"],
-      ["helen", "helen@youngempreendimentos.com.br"],
-      ["joana", "joana@youngempreendimentos.com.br"],
-      ["andreza", "andreza@youngempreendimentos.com.br"],
-    ];
+    // Só quem está no ar chega até aqui: quem está fora cala antes do
+    // e-mail. A lista sai de NO_AR, para não virar mais um lugar com a
+    // lista escrita à mão.
+    const porConsultor = NO_AR.map((c) => [c, `${c}@youngempreendimentos.com.br`]);
     for (const [consultora, esperado] of porConsultor) {
       try {
         const ctx = {

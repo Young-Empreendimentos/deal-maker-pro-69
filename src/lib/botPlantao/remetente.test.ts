@@ -1,7 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { ehRemetenteDeSistema, NOMES_DE_SISTEMA } from "./remetente";
-import { PERSONAS } from "./abertura";
+import { PERSONAS, NO_AR } from "./abertura";
 import { decidirSemIA } from "./n8nEntry";
+
+/** Põe alguém no ar só durante o teste, e tira depois. */
+function noArDurante<T>(chave: string, corpo: () => T): T {
+  const faltava = !NO_AR.includes(chave);
+  if (faltava) NO_AR.push(chave);
+  try {
+    return corpo();
+  } finally {
+    if (faltava) NO_AR.splice(NO_AR.indexOf(chave), 1);
+  }
+}
 
 /**
  * A trava de remetente: nem tudo que escreve numa caixa de vendas é cliente.
@@ -90,14 +101,21 @@ describe("a trava não briga com as personas", () => {
     // lê o NOME DE QUEM ESCREVEU, que é outro campo — se um dia ela passar
     // a ler a instância, este teste cai e alguém vê.
     expect(PERSONAS.andreza.instancia).toBe("Comercial Erico");
-    const d = decidirSemIA({
-      consultora: "andreza",
-      telefone: "5553999112233",
-      nomeCliente: "Jeferson",
-      mensagemDoLead: "Vi o anúncio, queria saber mais",
-      mensagensJaEnviadas: 0,
-      agoraISO: NOITE,
-    });
+    // O nome da instância, se fosse lido como remetente, cairia na trava:
+    expect(ehRemetenteDeSistema(PERSONAS.andreza.instancia, null)).toBe(true);
+    // ...e mesmo assim ela fala, porque a trava lê outro campo. A Andreza
+    // está fora do ar desde 10/12, então o teste a põe no ar na hora: o que
+    // ele guarda é a trava, não quem a Elen soltou.
+    const d = noArDurante("andreza", () =>
+      decidirSemIA({
+        consultora: "andreza",
+        telefone: "5553999112233",
+        nomeCliente: "Jeferson",
+        mensagemDoLead: "Vi o anúncio, queria saber mais",
+        mensagensJaEnviadas: 0,
+        agoraISO: NOITE,
+      }),
+    );
     expect(d.mensagens.length).toBeGreaterThan(0);
   });
 
