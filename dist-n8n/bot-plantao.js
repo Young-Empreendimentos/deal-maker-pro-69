@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 09/12/2026, 09:03:57 (BRT)
+ * Gerado em: 10/12/2026, 09:08:35 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -553,6 +553,36 @@
     return reprovas.map((r) => `#${r.indice} ${r.motivo}: ${r.detalhe}`).join(" | ");
   }
 
+  // src/lib/botPlantao/remetente.ts
+  function simples(texto) {
+    return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  }
+  var NOMES_DE_SISTEMA = [
+    "evolutionapi",
+    "young marketing",
+    "young empreendimentos",
+    "financeiro - young"
+  ];
+  var COMECOS_DE_SISTEMA = ["comercial "];
+  var TEXTOS_DE_SISTEMA = [
+    /^\s*🚀/u,
+    /^\s*🔔/u,
+    /\bconectado com sucesso\b/i,
+    /\bnovo lead\b\s*[—-]/i,
+    /\bvalores em atraso\b/i
+  ];
+  function ehRemetenteDeSistema(nome, texto) {
+    const n = simples(String(nome || ""));
+    if (n) {
+      if (NOMES_DE_SISTEMA.some((alvo) => n.includes(alvo))) return true;
+      if (COMECOS_DE_SISTEMA.some((alvo) => n.startsWith(alvo))) return true;
+      if (/(^|\s)young(\s|$)/.test(n)) return true;
+    }
+    const t = String(texto || "");
+    if (t && TEXTOS_DE_SISTEMA.some((re) => re.test(t))) return true;
+    return false;
+  }
+
   // src/lib/botPlantao/idioma.ts
   function semAcento(s) {
     return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -654,7 +684,14 @@
     diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA },
     bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA }
   };
-  var NO_AR = ["diego"];
+  var NO_AR = [
+    "diego",
+    "bernardo",
+    "luciane",
+    "helen",
+    "joana",
+    "andreza"
+  ];
   function estaNoAr(chave) {
     return NO_AR.includes(chave);
   }
@@ -1380,6 +1417,8 @@ Escreva a pr\xF3xima mensagem.`;
     NO_AR,
     estaNoAr,
     personaDaInbox,
+    ehRemetenteDeSistema,
+    NOMES_DE_SISTEMA,
     ALVO_CHARS,
     MAX_CHARS,
     LIMITE_MENSAGENS_POR_CONVERSA

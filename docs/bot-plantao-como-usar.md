@@ -3,8 +3,10 @@
 Passo a passo para colocar no ar. O projeto e as decisões estão em
 [bot-plantao-comercial.md](bot-plantao-comercial.md); aqui é só a operação.
 
-> 🔴 **NO AR DE VERDADE desde 08/12/2026, para o Diego.**
+> 🔴 **NO AR DE VERDADE desde 08/12/2026 — e para OS SEIS desde 10/12/2026.**
 > ✅ Elen: *"vamos ativar hj de noite para o diego, a partir das 18h."*
+> ✅ Elen (10/12/2026): *"Sim, alarga"* — Diego, Bernardo, Luciane, Helen,
+> Joana e Andreza. Ver a seção do alargamento logo abaixo.
 > O ensaio e a sombra estão **desligados** nos quatro fluxos. Da janela da noite
 > em diante, o que o bot decide **sai no WhatsApp do cliente**.
 >
@@ -15,6 +17,47 @@ Passo a passo para colocar no ar. O projeto e as decisões estão em
 > A ordem importa e foi respeitada na virada: **o ensaio cai primeiro, a sombra
 > depois.** Ensaio ligado com sombra desligada é o bot falando de verdade com
 > gente que não está no piloto.
+
+## 👥 O piloto acabou: os seis entraram (10/12/2026)
+
+O motivo foi o contrário do que a gente esperava. Em **duas noites no ar**, a
+caixa do Diego recebeu **um** lead novo fora do horário — o João Victor, à
+1h20 de 09/12. Na noite de 09→10/12 foram **341 decisões e zero envios**, e
+não por defeito: das 5 mensagens que caíram na caixa dele, todas eram de dois
+contatos que o Diego de verdade já atendia, mais um grupo. **O bot não estava
+errado, estava faminto.** Esperar "uma noite limpa" só com ele levaria semanas.
+
+No mesmo período caíram leads fora do horário nas caixas do **Bernardo**
+(18h21) e da **Joana** (19h12), as duas caladas.
+
+✅ Elen: *"Sim, alarga"*. `NO_AR` passou a ter os seis.
+
+### 🤖 A trava que entrou junto: nem tudo que escreve é cliente
+
+Alargar sozinho seria temerário. Olhando 30 dias das seis caixas, quem escreve
+além dos leads:
+
+| Quem | Caixa | O que manda |
+|---|---|---|
+| **EvolutionAPI** | 17 (Luciane) | `🚀 Conectado com sucesso!`, de 40 em 40 min |
+| **Young Marketing** | 3 e 5 | `🔔 Novo lead — Erico Verissimo` |
+| **Financeiro - Young Empreendimentos** | **11 (Diego)** | `Valores em atraso: Lote 257…` |
+| **Comercial Livramento / Cruz / Young Bagé** | 3, 11, 15 | conversa entre as lojas |
+
+Repara na terceira linha: cai na caixa do **Diego**, que já estava no ar. Na
+noite de 09→10/12 o bot ficou quieto com todos eles, mas **pelo motivo errado**
+— "a consultora já atende este contato", que é acidente: esses números têm
+muita conversa antiga. Num número interno novo o acidente não segura, e o bot
+responderia *"boa noite, tudo bem?"* para um aviso de sistema.
+
+[`src/lib/botPlantao/remetente.ts`](../src/lib/botPlantao/remetente.ts) decide
+pelo **nome** de quem escreveu e, como rede, pelo **texto** (se o robô trocar de
+nome amanhã, o `🚀` continua entregando). A trava roda nos três fluxos: na
+entrada do Chatwoot, no outbound que puxa lead do funil, e no bom dia das 7h45.
+
+⚖️ Ela **falha calando, nunca falando**. Se errar, o preço é um lead sem
+resposta automática. O preço do contrário é o bot cumprimentando um robô na
+frente da consultora.
 
 ### O que foi conferido no ar na virada (08/12/2026, 14h)
 
@@ -686,22 +729,23 @@ cadastros dos últimos 30 dias:
 
 | Caixa | Quem atende | Leads em 30 dias | Tem persona? |
 |---|---|---|---|
-| 3 | Helen | 172 | sim |
-| 4 | Joana | 147 | sim |
-| 5 | Comercial Erico (Andreza) | 159 | sim |
+| 3 | Helen | 172 | sim — **no ar** |
+| 4 | Joana | 147 | sim — **no ar** |
+| 5 | Comercial Erico (Andreza) | 159 | sim — **no ar** |
 | 11 | **Diego** | 52 | sim — **no ar** |
 | 12 | Carolini | **205** | ❌ não |
 | 14 | Andreice | 14 | ❌ não |
-| 15 | Bernardo | 66 | sim |
+| 15 | Bernardo | 66 | sim — **no ar** |
 | 16 | Tuane (instância Silvia) | 0 | ❌ não |
-| 17 | Luciane | 115 | sim |
+| 17 | Luciane | 115 | sim — **no ar** |
 
 Sem persona, o bot **cala** — é o comportamento certo, ele não inventa nome.
 Mas vale saber: a **Carolini é quem mais recebe lead** da casa e o bot não a
 conhece. Foi dela, aliás, que saiu o molde de abertura que todos usam.
 
-Hoje isso não muda nada, porque só o Diego está no ar. Vira decisão quando
-for soltar mais gente.
+Desde 10/12/2026 os seis que têm persona estão no ar, então **a Carolini é a
+maior caixa que o bot não cobre** — 205 leads em 30 dias, quatro vezes o
+Diego. Cadastrar a persona dela é a próxima decisão da Elen.
 
 ---
 
@@ -1030,6 +1074,7 @@ group by 1 order by 1 desc;
 | `perguntou a metragem` | respondeu "partem de 200m²" sozinho, sem IA |
 | `a consultora já atende este contato` | uma **pessoa** já respondeu esse número antes. Mensagem do próprio bot e saudação automática do Chatwoot **não** contam — contaram até 09/12/2026, e era o que calava o bot ([o que aconteceu](#-a-primeira-noite-no-ar-o-bot-calava-a-si-mesmo-09122026)) |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
+| `remetente de sistema, não é cliente` | quem escreveu é robô (EvolutionAPI, aviso do Young Marketing, cobrança do Financeiro) ou linha interna da Young ([por que existe](#-a-trava-que-entrou-junto-nem-tudo-que-escreve-é-cliente)) |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
 | `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |
 | `sem persona para "X"` | consultora não cadastrada (ex.: Caroline, WhatsApp desconectado) |

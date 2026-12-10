@@ -204,8 +204,27 @@ export const PERSONAS: Record<string, Persona> = {
  * de cada vez, para a primeira mensagem errada atingir uma conversa e
  * não seis. Para soltar mais gente, acrescente a chave aqui — é a única
  * linha que muda, e o n8n não precisa ser tocado.
+ *
+ * ✅ Elen (10/12/2026): *"Sim, alarga"* — os seis entram.
+ *
+ * O motivo foi o contrário do esperado: em duas noites no ar a caixa do
+ * Diego recebeu **um** lead novo fora do horário. O bot não estava errado,
+ * estava faminto — esperar "uma noite limpa" só com ele levaria semanas.
+ * No mesmo período caíram leads fora do horário nas caixas do Bernardo e
+ * da Joana, que estavam caladas.
+ *
+ * Alargar sozinho seria temerário, porque quem escreve nas caixas nem
+ * sempre é cliente. Entra junto a trava de [[remetente.ts]]: robô e linha
+ * interna da Young não ganham "boa noite, tudo bem?".
  */
-export const NO_AR: string[] = ["diego"];
+export const NO_AR: string[] = [
+  "diego",
+  "bernardo",
+  "luciane",
+  "helen",
+  "joana",
+  "andreza",
+];
 
 /** O bot pode falar no nome dessa pessoa? */
 export function estaNoAr(chave: string): boolean {

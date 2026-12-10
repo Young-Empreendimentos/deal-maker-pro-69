@@ -187,7 +187,11 @@ const motivoIgnorar =
   !persona          ? 'caixa ' + inboxId + ' não é de vendas' :
   !telefone         ? 'sem telefone' :
   b.sender && b.sender.identifier && String(b.sender.identifier).includes('@g.us')
-                    ? 'mensagem de grupo' : null;
+                    ? 'mensagem de grupo' :
+  // Robô e linha interna da Young também escrevem nas caixas de vendas.
+  // Sem isto o bot cumprimentaria o EvolutionAPI. Ver remetente.ts.
+  BotPlantao.ehRemetenteDeSistema(b.sender && b.sender.name, conteudo)
+                    ? 'remetente de sistema, não é cliente' : null;
 
 return [{ json: {
   ignorar: !!motivoIgnorar,
@@ -424,6 +428,16 @@ if (!consultora) {
   continue;
 }
 
+// O funil também engole robô e linha interna da Young. Puxar conversa com
+// um deles é pior do que responder: ninguém pediu nada. Ver remetente.ts.
+if (BotPlantao.ehRemetenteDeSistema(l.nome_cliente, null)) {
+  saida.push({ json: { ...l, consultora, acao: 'calar', enviar: false, mensagens: [],
+                    motivo: 'remetente de sistema, não é cliente',
+                    log: 'CALA: remetente de sistema (' + l.nome_cliente + ')',
+                    modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } });
+  continue;
+}
+
 const d = BotPlantao.decidirSemIA({
   consultora,
   telefone: l.telefone,
@@ -473,6 +487,17 @@ const saida = [];
 
 for (const item of $input.all()) {
 const l = item.json;
+
+// Rede por cima da rede: se um robô escapou das outras duas travas ontem à
+// noite, ele não ganha "Bom dia!" às 7h45 por cima. Ver remetente.ts.
+if (BotPlantao.ehRemetenteDeSistema(l.nome_cliente, null)) {
+  saida.push({ json: { ...l, acao: 'calar', enviar: false, mensagens: [],
+                    motivo: 'remetente de sistema, não é cliente',
+                    log: 'CALA: remetente de sistema (' + l.nome_cliente + ')',
+                    modoSombra: ${MODO_SOMBRA}, ensaio: ${ENSAIO} } });
+  continue;
+}
+
 const d = BotPlantao.decidirBomDia({
   consultora: l.consultora,
   telefone: l.telefone,

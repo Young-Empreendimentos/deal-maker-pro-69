@@ -2,6 +2,17 @@ import { describe, it, expect } from "vitest";
 import { decidirSemIA, ensaiando } from "./n8nEntry";
 import { PERSONAS, estaNoAr, NO_AR } from "./abertura";
 
+/** Tira alguém do ar só durante o teste, e devolve depois. */
+function foraDoAr<T>(chave: string, corpo: () => T): T {
+  const i = NO_AR.indexOf(chave);
+  if (i >= 0) NO_AR.splice(i, 1);
+  try {
+    return corpo();
+  } finally {
+    if (i >= 0) NO_AR.splice(i, 0, chave);
+  }
+}
+
 /**
  * O ENSAIO: decidir ignorando o relógio, para dar para ver DE DIA o que o bot
  * faria DE NOITE.
@@ -111,15 +122,21 @@ describe("o ensaio: ver de dia o que ele faria de noite", () => {
 
   it("e a linha do log avisa que essa pessoa não está no ar", () => {
     // Sem isto, lendo o log dá para achar que a Helen já foi solta.
-    const fora = decidirSemIA(leadNovo({ ensaio: true, consultora: "helen" }));
+    // Desde 10/12/2026 os seis estão no ar, então o teste tira uma do ar
+    // na hora: o que ele guarda é a MARCA no log, não quem está solto.
+    const fora = foraDoAr("helen", () =>
+      decidirSemIA(leadNovo({ ensaio: true, consultora: "helen" })),
+    );
     expect(fora.log.startsWith("ENSAIO fora-do-piloto")).toBe(true);
     const dentro = decidirSemIA(leadNovo({ ensaio: true }));
     expect(dentro.log.startsWith("ENSAIO (")).toBe(true);
   });
 
   it("SEM ensaio, quem está fora do piloto continua calado", () => {
-    const d = decidirSemIA(
-      leadNovo({ consultora: "helen", agoraISO: NOITE, minutosDesdeCadastro: 5 }),
+    const d = foraDoAr("helen", () =>
+      decidirSemIA(
+        leadNovo({ consultora: "helen", agoraISO: NOITE, minutosDesdeCadastro: 5 }),
+      ),
     );
     expect(falou(d)).toBe(false);
     expect(d.motivo).toContain("ainda não está no ar");

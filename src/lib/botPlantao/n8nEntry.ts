@@ -25,6 +25,7 @@
  */
 
 import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
+import { ehRemetenteDeSistema, NOMES_DE_SISTEMA } from "./remetente";
 import {
   pareceEspanhol,
   conversaEmEspanhol,
@@ -642,6 +643,8 @@ export const BotPlantao = {
   NO_AR,
   estaNoAr,
   personaDaInbox,
+  ehRemetenteDeSistema,
+  NOMES_DE_SISTEMA,
   ALVO_CHARS,
   MAX_CHARS,
   LIMITE_MENSAGENS_POR_CONVERSA,
