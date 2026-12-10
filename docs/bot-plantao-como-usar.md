@@ -153,6 +153,50 @@ duas línguas.
 
 ---
 
+## ⚠️ Armadilha: as automações do Chatwoot calam o bot (conferido 10/12/2026)
+
+Toda mensagem de **saída** que o bot não reconhece como sua conta como "a
+consultora já atende este contato" — e ele cala. A saudação automática já está
+travada (`crm.bot_plantao_eh_saudacao_automatica`). **Mas ela não é a única
+automação que existe nessa conta do Chatwoot.** Varrendo 90 dias:
+
+| Texto automático | Contatos | Última vez | Travado? |
+|---|---|---|---|
+| `Que bom que se interessou… irá lhe chamar!` | 153 | **ainda hoje** | ✅ sim |
+| `Oi, tudo bem? Você chegou até nós através de um anúncio? 😃` | 153 | 16/11/2026 | ❌ não |
+| `Olá! Gostaríamos de saber se deseja dar continuidade… Digite 1` | 25 | 23/11/2026 | ❌ não |
+| `Como não recebemos seu retorno, estamos encerrando este atendimento…` | 17 | 23/11/2026 | ❌ não |
+| `Perfeito! Seu atendimento continuará normalmente…` | 1 | — | ❌ não |
+
+As quatro de baixo **estão desligadas** hoje, e por isso não atrapalham. Mas
+elas moram no Chatwoot, não no código: **se alguém religar qualquer uma delas,
+o bot emudece naquele contato** e o fluxo continua verde, sem erro nenhum.
+
+🔎 **Se o bot parar de falar sem motivo, a primeira pergunta é essa:** ligaram
+alguma automação no Chatwoot? A consulta que responde:
+
+```sql
+select count(*) vezes, count(distinct telefone) contatos,
+       crm.bot_plantao_eh_saudacao_automatica(conteudo) as travado,
+       left(conteudo, 80) as texto
+from crm.crm_atendimento_mensagens
+where direcao='out' and msg_em >= now() - interval '7 days'
+  and not crm.bot_plantao_tem_marca_do_bot(conteudo)
+group by conteudo having count(distinct telefone) >= 3
+order by contatos desc;
+```
+
+Texto idêntico para muitos contatos = automação. **Gente não repete frase
+igualzinha para 20 pessoas** — com uma exceção que aparece na consulta: as
+aberturas prontas que a consultora manda ela mesma (`*Luciane Hoffmann:* Boa
+tarde`). Essas são gente de verdade e o bot deve calar mesmo.
+
+⚠️ Travar texto novo é mexer na direção PERIGOSA: errar aqui faz o bot
+**falar** em cima de uma conversa que a pessoa está atendendo. Só travar texto
+que se provou automático na consulta acima.
+
+---
+
 ## 🔴 A primeira noite no ar: o bot calava a si mesmo (09/12/2026)
 
 ✅ Elen, de manhã: *"o bot não funcionou."*
