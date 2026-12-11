@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 09/12/2026, 09:03:57 (BRT)
+ * Gerado em: 11/12/2026, 11:36:08 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -553,6 +553,166 @@
     return reprovas.map((r) => `#${r.indice} ${r.motivo}: ${r.detalhe}`).join(" | ");
   }
 
+  // src/lib/botPlantao/remetente.ts
+  function simples(texto) {
+    return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  }
+  var NOMES_DE_SISTEMA = [
+    "evolutionapi",
+    "young marketing",
+    "young empreendimentos",
+    "financeiro - young"
+  ];
+  var COMECOS_DE_SISTEMA = ["comercial "];
+  var TEXTOS_DE_SISTEMA = [
+    /^\s*🚀/u,
+    /^\s*🔔/u,
+    /\bconectado com sucesso\b/i,
+    /\bnovo lead\b\s*[—-]/i,
+    /\bvalores em atraso\b/i
+  ];
+  function ehRemetenteDeSistema(nome, texto) {
+    const n = simples(String(nome || ""));
+    if (n) {
+      if (NOMES_DE_SISTEMA.some((alvo) => n.includes(alvo))) return true;
+      if (COMECOS_DE_SISTEMA.some((alvo) => n.startsWith(alvo))) return true;
+      if (/(^|\s)young(\s|$)/.test(n)) return true;
+    }
+    const t = String(texto || "");
+    if (t && TEXTOS_DE_SISTEMA.some((re) => re.test(t))) return true;
+    return false;
+  }
+
+  // src/lib/botPlantao/robo.ts
+  var MOTIVO_ROBO = "perguntou se \xE9 rob\xF4";
+  function simples2(texto) {
+    return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  }
+  var DIRETAS = [
+    /\b(robo|robos|robozinho|robotico|bot|bots)\b/,
+    // "máquina" sozinha não: numa obra existe máquina de verdade. Vale quando
+    // a frase diz que a MÁQUINA é com quem se fala.
+    /\b(e|eh|es|voce e|vc e|tu e)\s+(um |uma )?maquina\b/,
+    // IA — "ia" sozinho NÃO entra: é o verbo ir ("eu ia visitar amanhã").
+    /\b(chatgpt|gpt|inteligencia artificial|ia generativa)\b/,
+    /\b(assistente|atendente|agente) virtual\b/,
+    /\batendimento (automatico|automatizado|eletronico|virtual)\b/,
+    // "é humano?", "vc é uma pessoa?", "é gente?"
+    /\b(e|eh|es|voce e|vc e|tu e|voces sao|vcs sao)\s+(um |uma )?(humano|humana|pessoa|gente|real)\b/,
+    /\bpessoa (de verdade|real)\b/,
+    /\bfalando com (um |uma )?(humano|humana|pessoa|gente|atendente|consultor|consultora|maquina|robo)\b/,
+    /\b(e|eh) (voce|vc|tu) mesmo\b/
+  ];
+  var DEPENDEM_DO_ASSUNTO = [
+    /\b(mensagem|mensagens|resposta|respostas|conversa|chat|texto)\b[^.?!]{0,25}\b(automatic|gravad)/,
+    /\b(automatic|gravad)\w*\b[^.?!]{0,25}\b(mensagem|mensagens|resposta|respostas|conversa|chat)\b/,
+    /\b(isso|isto|essa|esse|aqui) (e|eh) (um |uma )?(automatic|gravad)/,
+    /\b(e|eh) (automatico|automatica|gravado|gravada)\b/
+  ];
+  var E_ASSUNTO_DE_PAGAMENTO = /\b(debito|pagamento|pagamentos|pagar|parcela|parcelas|boleto|cobranca|pix|desconto|entrada|financiamento|transferencia)\b/;
+  function perguntouSeEhRobo(texto) {
+    const t = simples2(String(texto || ""));
+    if (!t.trim()) return false;
+    if (DIRETAS.some((re) => re.test(t))) return true;
+    if (E_ASSUNTO_DE_PAGAMENTO.test(t)) return false;
+    return DEPENDEM_DO_ASSUNTO.some((re) => re.test(t));
+  }
+
+  // src/lib/botPlantao/repeticao.ts
+  var VAZIAS = /* @__PURE__ */ new Set([
+    "a",
+    "o",
+    "as",
+    "os",
+    "um",
+    "uma",
+    "de",
+    "da",
+    "do",
+    "das",
+    "dos",
+    "em",
+    "no",
+    "na",
+    "nos",
+    "nas",
+    "e",
+    "ou",
+    "que",
+    "se",
+    "por",
+    "para",
+    "pra",
+    "com",
+    "sem",
+    "ao",
+    "aos",
+    "the",
+    "voce",
+    "vc",
+    "tu",
+    "eu",
+    "me",
+    "te",
+    "ja",
+    "mais",
+    "muito",
+    "bem",
+    "ta",
+    "la",
+    "ai",
+    "pro",
+    "pela",
+    "pelo"
+  ]);
+  function palavras(texto) {
+    const limpo = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ");
+    const fora = /* @__PURE__ */ new Set();
+    for (const p of limpo.split(/\s+/)) {
+      if (p.length > 2 && !VAZIAS.has(p)) fora.add(p);
+    }
+    return fora;
+  }
+  function semelhanca(a, b) {
+    const na = a.trim().toLowerCase();
+    const nb = b.trim().toLowerCase();
+    if (!na || !nb) return 0;
+    if (na === nb) return 1;
+    const pa = palavras(a);
+    const pb = palavras(b);
+    if (pa.size === 0 || pb.size === 0) return 0;
+    let comuns = 0;
+    for (const p of pa) if (pb.has(p)) comuns++;
+    return comuns / (pa.size + pb.size - comuns);
+  }
+  var LIMITE_SEMELHANCA = 0.6;
+  function tirarRepetidas(candidatas, historico = []) {
+    const jaDitas = historico.filter((h) => h.de === "consultor").map((h) => h.texto);
+    const mensagens = [];
+    const cortadas = [];
+    for (const c of candidatas) {
+      const contra = [...jaDitas, ...mensagens];
+      const repete = contra.some((anterior) => semelhanca(c, anterior) >= LIMITE_SEMELHANCA);
+      if (repete) cortadas.push(c);
+      else mensagens.push(c);
+    }
+    return { mensagens, cortadas };
+  }
+
+  // src/lib/botPlantao/nome.ts
+  function primeiroNome(nome) {
+    if (!nome) return void 0;
+    const limpo = String(nome).replace(/[^\p{L}\s'-]+/gu, " ").replace(/\s+/g, " ").trim();
+    if (!limpo) return void 0;
+    for (const pedaco of limpo.split(" ")) {
+      const p = pedaco.replace(/^['-]+/, "").replace(/['-]+$/, "");
+      if (p.length < 2) continue;
+      if (/^(sr|sra|dr|dra|seu|dona)$/i.test(p)) continue;
+      return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+    }
+    return void 0;
+  }
+
   // src/lib/botPlantao/idioma.ts
   function semAcento(s) {
     return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -654,7 +814,7 @@
     diego: { nome: "Diego", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Diego", email: "diego@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA },
     bernardo: { nome: "Bernardo", artigo: "o", empreendimento: "Morada da Coxilha", tipo: "loteamento", instancia: "Bernardo", email: "bernardo@youngempreendimentos.com.br", ondeFica: "Fica pr\xF3ximo ao bairro Passo das Pedras, na Avenida Astrogildo Amaral. O escrit\xF3rio fica no pr\xF3prio loteamento, conhece a regi\xE3o?", metragem: METRAGEM_MORADA }
   };
-  var NO_AR = ["diego"];
+  var NO_AR = ["diego", "bernardo", "luciane"];
   function estaNoAr(chave) {
     return NO_AR.includes(chave);
   }
@@ -679,9 +839,11 @@
     return "Boa tarde";
   }
   function primeiraMensagem(nomeCliente, quando = /* @__PURE__ */ new Date(), idioma = "pt") {
-    if (idioma === "es") return primeiraMensagemES(emBRT(quando).hora, nomeCliente);
+    if (idioma === "es")
+      return primeiraMensagemES(emBRT(quando).hora, primeiroNome(nomeCliente));
     const s = saudacao(quando);
-    const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
+    const nome = primeiroNome(nomeCliente);
+    const cumprimento = nome ? `${s} ${nome}, tudo bem?` : `${s}, tudo bem?`;
     return `${cumprimento}
 Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
   }
@@ -728,7 +890,8 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     if (primeiraMensagemDoLead && veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta)) {
       const s = saudacao(agora, idioma);
       const comoVai = idioma === "es" ? "\xBFc\xF3mo est\xE1s?" : "tudo bem?";
-      const cumprimento = nomeCliente ? `${s} ${nomeCliente}, ${comoVai}` : `${s}, ${comoVai}`;
+      const nome = primeiroNome(nomeCliente);
+      const cumprimento = nome ? `${s} ${nome}, ${comoVai}` : `${s}, ${comoVai}`;
       return [cumprimento, segundaMensagemComAnuncio(p, idioma)];
     }
     return abertura(p, nomeCliente, agora, idioma);
@@ -789,6 +952,15 @@ COMO ESCREVER (regra mais importante):
   "entendo perfeitamente", "fico feliz em ajudar", "em que posso ajudar",
   "n\xE3o hesite", "vale ressaltar", "atenciosamente", "primeiramente".
 - Chame o cliente pelo nome quando souber.
+
+NUNCA SE REPITA. Esta \xE9 a regra que separa gente de rob\xF4:
+- LEIA a conversa inteira antes de escrever. Tudo que aparece com o seu nome
+  voc\xEA J\xC1 DISSE: n\xE3o diga de novo, nem com outras palavras.
+- NUNCA pergunte de novo o que o cliente j\xE1 respondeu. Se ele disse que n\xE3o
+  conhece o loteamento, voc\xEA j\xE1 sabe: siga da\xED, n\xE3o pergunte outra vez.
+- Se j\xE1 fez uma pergunta e ela ainda n\xE3o foi respondida, ESPERE. N\xE3o insista
+  com a mesma pergunta reformulada.
+- Uma pergunta por vez, e s\xF3 se ela leva a conversa para a frente.
 
 \xC9 ASSIM QUE SE ESCREVE (mensagens reais das consultoras):
 ${EXEMPLOS_REAIS.map((e) => `- ${e.replace(/\n/g, " / ")}`).join("\n")}
@@ -853,8 +1025,11 @@ Quem confirma a visita \xE9 o sistema, n\xE3o voc\xEA.`;
     const nome = ctx.nomeCliente ? `
 
 O cliente se chama ${ctx.nomeCliente}.` : "";
+    const aviso = linhas.length > 1 ? `
+
+As linhas com "${ctx.persona.nome}:" s\xE3o SUAS, voc\xEA j\xE1 as escreveu. N\xE3o repita nenhuma delas e n\xE3o refa\xE7a pergunta que j\xE1 foi respondida.` : "";
     return `Conversa at\xE9 agora:
-${linhas.join("\n")}${nome}${extra}
+${linhas.join("\n")}${nome}${aviso}${extra}
 
 Escreva a pr\xF3xima mensagem.`;
   }
@@ -1081,12 +1256,6 @@ Escreva a pr\xF3xima mensagem.`;
       frase("bom_dia_retomada", quando)
     ];
   }
-  function primeiroNome(nome) {
-    if (!nome) return void 0;
-    const p = nome.trim().split(/\s+/)[0];
-    if (!p || p.length < 2 || /\d/.test(p)) return void 0;
-    return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
-  }
 
   // src/lib/botPlantao/n8nEntry.ts
   var LIMITE_MENSAGENS_POR_CONVERSA = 6;
@@ -1102,6 +1271,9 @@ Escreva a pr\xF3xima mensagem.`;
   function preparar(e) {
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     const ensaio = ensaiando(e);
+    if (e.calouPorRobo || perguntouSeEhRobo(e.mensagemDoLead)) {
+      return { etapa: "calar", motivo: `${MOTIVO_ROBO}: n\xE3o falo mais nesta conversa` };
+    }
     if (!ensaio && !botPodeFalar(agora)) {
       return { etapa: "calar", motivo: motivoDaJanela(agora) };
     }
@@ -1117,7 +1289,10 @@ Escreva a pr\xF3xima mensagem.`;
     }
     const idioma = idiomaDa(e);
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
-    if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
+    if (jaEnviadas > LIMITE_MENSAGENS_POR_CONVERSA) {
+      return { etapa: "calar", motivo: "j\xE1 me despedi nesta conversa: n\xE3o insisto" };
+    }
+    if (jaEnviadas === LIMITE_MENSAGENS_POR_CONVERSA) {
       return {
         etapa: "responder",
         decisao: montar(e, [frase("limite_de_mensagens", agora, idioma)], "frase_fixa")
@@ -1235,17 +1410,17 @@ Escreva a pr\xF3xima mensagem.`;
         idioma
       });
       if (r2.situacao === "confirmada") {
-        const d = montar(e, [r2.mensagem], "confirmacao_visita");
-        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
-        d.visitaConfirmadaISO = r2.quandoISO;
-        d.log = `${d.log} | visita ${porExtenso(r2.quandoISO)}`;
-        return d;
+        const d2 = montar(e, [r2.mensagem], "confirmacao_visita");
+        d2.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d2.visitaConfirmadaISO = r2.quandoISO;
+        d2.log = `${d2.log} | visita ${porExtenso(r2.quandoISO)}`;
+        return d2;
       }
       if (r2.situacao === "encaminhada") {
-        const d = montar(e, [r2.mensagem], "frase_fixa");
-        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
-        d.log = `${d.log} | hor\xE1rio fora da janela, encaminhado`;
-        return d;
+        const d2 = montar(e, [r2.mensagem], "frase_fixa");
+        d2.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d2.log = `${d2.log} | hor\xE1rio fora da janela, encaminhado`;
+        return d2;
       }
       if (r2.situacao === "domingo") {
         return montar(e, [r2.mensagem], "frase_fixa");
@@ -1259,7 +1434,15 @@ Escreva a pr\xF3xima mensagem.`;
     if (!r.ok) {
       return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
     }
-    return montar(e, r.mensagens, "ia");
+    const semRepetir = tirarRepetidas(r.mensagens, e.historico);
+    if (semRepetir.mensagens.length === 0) {
+      return recuar(e, "a IA s\xF3 repetiu o que j\xE1 foi dito");
+    }
+    const d = montar(e, semRepetir.mensagens, "ia");
+    if (semRepetir.cortadas.length > 0) {
+      d.log = `${d.log} | cortei ${semRepetir.cortadas.length} repetida(s)`;
+    }
+    return d;
   }
   function recuar(e, motivo, reprovas = []) {
     const persona = PERSONAS[e.consultora];
@@ -1380,6 +1563,12 @@ Escreva a pr\xF3xima mensagem.`;
     NO_AR,
     estaNoAr,
     personaDaInbox,
+    ehRemetenteDeSistema,
+    NOMES_DE_SISTEMA,
+    perguntouSeEhRobo,
+    MOTIVO_ROBO,
+    tirarRepetidas,
+    primeiroNome,
     ALVO_CHARS,
     MAX_CHARS,
     LIMITE_MENSAGENS_POR_CONVERSA
