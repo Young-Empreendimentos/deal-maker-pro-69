@@ -287,6 +287,7 @@ export default function Relatorios() {
     });
   }, [deals, empSel, respSel, search]);
   const [mostrarSemData, setMostrarSemData] = useState(false);
+  const [ordExt, setOrdExt] = useState<"vgv" | "vendas">("vgv");
 
   const totalValor = vendas.reduce((s, d) => s + (Number(d.preco_lote) || 0), 0);
   const ticket = vendas.length > 0 ? totalValor / vendas.length : 0;
@@ -331,6 +332,47 @@ export default function Relatorios() {
     }
     return Array.from(map.values()).sort((a, b) => b.valor - a.valor);
   }, [vendas, userMap, corretorMap]);
+
+  // Ranking SÓ de corretores externos (imobiliárias/corretores), por VGV e nº de vendas.
+  // Considera apenas vendas cujo responsável é corretor externo (responsavel_venda_corretor_id).
+  // VGV = soma do preço do lote no CRM. Respeita todos os filtros (período/emp/resp/busca),
+  // pois parte de `vendas`, que já é a lista filtrada de negócios vendidos.
+  const porCorretorExterno = useMemo(() => {
+    const map = new Map<string, { nome: string; vendas: number; valor: number }>();
+    for (const d of vendas) {
+      if (!d.responsavel_venda_corretor_id) continue;
+      const nome =
+        corretorMap[d.responsavel_venda_corretor_id] || d.responsavel_venda_original || "Imobiliária / corretor";
+      const cur = map.get(nome) || { nome, vendas: 0, valor: 0 };
+      cur.vendas += 1;
+      cur.valor += Number(d.preco_lote) || 0;
+      map.set(nome, cur);
+    }
+    const arr = Array.from(map.values());
+    arr.sort((a, b) =>
+      ordExt === "vendas" ? b.vendas - a.vendas || b.valor - a.valor : b.valor - a.valor || b.vendas - a.vendas,
+    );
+    return arr;
+  }, [vendas, corretorMap, ordExt]);
+
+  const totExtVendas = porCorretorExterno.reduce((s, r) => s + r.vendas, 0);
+  const totExtVgv = porCorretorExterno.reduce((s, r) => s + r.valor, 0);
+
+  const exportarCorretores = () => {
+    const rows = porCorretorExterno.map((r) => ({ corretor: r.nome, vendas: r.vendas, vgv: r.valor }));
+    const csv = toCSV(rows, [
+      { key: "corretor", label: "Corretor externo" },
+      { key: "vendas", label: "Vendas" },
+      { key: "vgv", label: "VGV (preco do lote)" },
+    ]);
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `corretores-externos-${period.from || "inicio"}-${period.to || "fim"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const exportar = () => {
     const rows = vendas.map((d) => ({
@@ -550,6 +592,84 @@ export default function Relatorios() {
           <RankingCard title="Por empreendimento" rows={porEmp} />
           <RankingCard title="Por responsável" rows={porResp} />
         </div>
+
+        {/* Corretores externos — nº de vendas e VGV (preço do lote no CRM) */}
+        <Card>
+          <CardHeader className="pb-2 flex flex-row items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-sm font-semibold">Corretores externos</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Nº de vendas e VGV por imobiliária/corretor externo — respeita os filtros acima
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="inline-flex rounded-md border p-0.5 text-xs">
+                <button
+                  onClick={() => setOrdExt("vgv")}
+                  className={cn(
+                    "px-2 py-1 rounded transition-colors",
+                    ordExt === "vgv" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  VGV
+                </button>
+                <button
+                  onClick={() => setOrdExt("vendas")}
+                  className={cn(
+                    "px-2 py-1 rounded transition-colors",
+                    ordExt === "vendas" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Nº vendas
+                </button>
+              </div>
+              <Button onClick={exportarCorretores} variant="outline" size="sm" className="gap-2" disabled={porCorretorExterno.length === 0}>
+                <Download className="h-4 w-4" /> CSV
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {porCorretorExterno.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-8 text-center">
+                Nenhuma venda de corretor externo no período/filtros selecionados.
+              </p>
+            ) : (
+              <>
+                <div className="overflow-auto max-h-[520px]">
+                  <Table className="min-w-[520px]">
+                    <TableHeader className="sticky top-0 bg-card z-10">
+                      <TableRow>
+                        <TableHead className="w-10 text-right">#</TableHead>
+                        <TableHead>Corretor externo</TableHead>
+                        <TableHead className="text-right">Vendas</TableHead>
+                        <TableHead className="text-right">VGV</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {porCorretorExterno.map((r, i) => (
+                        <TableRow key={r.nome}>
+                          <TableCell className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</TableCell>
+                          <TableCell className="font-medium">{r.nome}</TableCell>
+                          <TableCell className="text-right tabular-nums">{r.vendas}</TableCell>
+                          <TableCell className="text-right font-mono text-sm tabular-nums">{BRL(r.valor)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
+                  <span>
+                    {porCorretorExterno.length} corretor{porCorretorExterno.length > 1 ? "es" : ""} externo
+                    {porCorretorExterno.length > 1 ? "s" : ""}
+                  </span>
+                  <span className="tabular-nums">
+                    {totExtVendas} vendas · <span className="font-semibold text-foreground">{BRL(totExtVgv)}</span> VGV
+                  </span>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Tabela detalhada (estilo "Vendas RD automação") */}
         <Card>
