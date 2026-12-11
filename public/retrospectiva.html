@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Retrospectiva 2026</title>
+<!--
+  ⚠️ PLACEHOLDER — substituir pelo retrospectiva.html DEFINITIVO do Matheus
+  (o template "Wrapped" animado, gerado a partir do design/PDFs em build3/retrospectiva.html).
+  Esta versão é só um stand-in funcional pra validar o fluxo: recebe o JSON por
+  postMessage (retro-ready ⇄ retro-data) e desenha os números da pessoa. O contrato é
+  o mesmo, então trocar o arquivo não exige mexer no React.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: #0b0b0c; color: #fff; font-family: "Space Grotesk", sans-serif; overflow: hidden; }
+  #app { position: relative; height: 100%; width: 100%; }
+  .barras { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; gap: 4px; z-index: 3; }
+  .barras span { flex: 1; height: 3px; background: rgba(255,255,255,.25); border-radius: 2px; overflow: hidden; }
+  .barras span i { display: block; height: 100%; width: 0; background: #fe5009; }
+  .barras span.feito i { width: 100%; }
+  .barras span.ativa i { width: 100%; transition: width 5s linear; }
+  .slide { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+           text-align: center; padding: 56px 34px; gap: 14px; }
+  .slide.on { display: flex; }
+  .eyebrow { color: #fe5009; font-size: 13px; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; }
+  .big { font-size: 64px; font-weight: 700; line-height: 1; }
+  .nome { font-size: 34px; font-weight: 700; }
+  .lema { font-size: 24px; font-weight: 500; line-height: 1.35; }
+  .num-linha { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 320px; }
+  .num-linha .item { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid #262628; padding-bottom: 8px; }
+  .num-linha .item b { font-size: 40px; font-weight: 700; color: #fe5009; }
+  .num-linha .item span { font-size: 15px; color: #aaa; }
+  ul.jornada { list-style: none; display: flex; flex-direction: column; gap: 14px; max-width: 320px; }
+  ul.jornada li { font-size: 17px; line-height: 1.4; color: #ddd; }
+  ul.jornada li b { color: #fff; }
+  .chip { display: inline-block; border: 1px solid #fe5009; color: #fe5009; border-radius: 999px; padding: 5px 14px; font-size: 13px; }
+  .mut { color: #888; font-size: 14px; }
+  .tapL, .tapR { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 2; cursor: pointer; }
+  .tapL { left: 0; } .tapR { right: 0; width: 62%; }
+  .selo { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 11px; color: #555; z-index: 1; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="barras" id="barras"></div>
+  <div id="slides"></div>
+  <div class="tapL" id="tapL"></div>
+  <div class="tapR" id="tapR"></div>
+  <div class="selo">prévia · versão final em breve</div>
+</div>
+<script>
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  };
+  // permite <b> dos textos vindos do banco (jornada/perfil), escapando o resto
+  var rich = function (s) { return esc(s).replace(/&lt;b&gt;/g, "<b>").replace(/&lt;\/b&gt;/g, "</b>").replace(/&lt;br&gt;/g, "<br>"); };
+  var f = function (n) { return Number(n || 0).toLocaleString("pt-BR"); };
+
+  function montar(D) {
+    var s = [];
+    s.push('<div class="slide"><div class="eyebrow">Young · Retrospectiva</div><div class="big">2026</div><div class="nome">' + esc(D.nome || "") + "</div></div>");
+    if (D.lema) s.push('<div class="slide"><div class="eyebrow">Seu lema do ano</div><div class="lema">" ' + esc(D.lema) + ' "</div></div>');
+
+    var funil = Array.isArray(D.funil) && D.funil.length
+      ? D.funil
+      : [["Leads", f(D.leads)], ["Visitas", f(D.visitas)], ["Vendas", f(D.vendas)]];
+    var itens = funil.map(function (p) { return '<div class="item"><b>' + esc(p[1]) + "</b><span>" + esc(p[0]) + "</span></div>"; }).join("");
+    s.push('<div class="slide"><div class="eyebrow">Seu ano em números</div><div class="num-linha">' + itens + "</div></div>");
+
+    if (D.melhorMes && D.melhorMes.nome)
+      s.push('<div class="slide"><div class="eyebrow">Seu melhor mês</div><div class="big">' + esc(D.melhorMes.nome) + '</div><div class="mut">' + f(D.melhorMes.v) + " venda" + (Number(D.melhorMes.v) === 1 ? "" : "s") + "</div></div>");
+
+    if (D.canal)
+      s.push('<div class="slide"><div class="eyebrow">De onde vieram suas vendas</div><div class="nome">' + esc(D.canal) + '</div>' + (D.canalPct != null ? '<div class="mut">' + f(D.canalPct) + "% das vendas</div>" : "") + "</div>");
+
+    if (Array.isArray(D.jornada) && D.jornada.length)
+      s.push('<div class="slide"><div class="eyebrow">Sua jornada</div><ul class="jornada">' + D.jornada.map(function (t) { return "<li>" + rich(t) + "</li>"; }).join("") + "</ul></div>");
+
+    if (D.perfil && D.perfil.curto) {
+      var pf = D.perfil;
+      s.push('<div class="slide"><div class="eyebrow">Seu perfil de vendas</div><div class="nome">' + esc(String(pf.curto).replace(/\n/g, " · ")) + "</div>" +
+        (pf.desc ? '<div class="lema" style="font-size:19px">' + rich(pf.desc) + "</div>" : "") +
+        (pf.vibe ? '<div class="mut">' + esc(pf.vibe) + "</div>" : "") +
+        (pf.raridade ? '<div class="chip">' + esc(pf.raridade) + "</div>" : "") + "</div>");
+    }
+
+    s.push('<div class="slide"><div class="eyebrow">Obrigado por 2026</div><div class="nome">Vamos pra cima em 2027 🚀</div></div>');
+    return s;
+  }
+
+  var idx = 0, total = 0, timer = null;
+  function render(html) {
+    document.getElementById("slides").innerHTML = html.join("");
+    total = html.length;
+    var b = "";
+    for (var i = 0; i < total; i++) b += "<span><i></i></span>";
+    document.getElementById("barras").innerHTML = b;
+    mostrar(0);
+  }
+  function mostrar(n) {
+    if (n < 0) n = 0;
+    if (n >= total) n = total - 1;
+    idx = n;
+    var sl = document.querySelectorAll(".slide"), ba = document.querySelectorAll(".barras span");
+    for (var i = 0; i < sl.length; i++) {
+      sl[i].classList.toggle("on", i === idx);
+      ba[i].classList.remove("ativa", "feito");
+      if (i < idx) ba[i].classList.add("feito");
+    }
+    if (ba[idx]) { void ba[idx].offsetWidth; ba[idx].classList.add("ativa"); }
+    clearTimeout(timer);
+    timer = setTimeout(function () { if (idx < total - 1) mostrar(idx + 1); }, 5000);
+  }
+  document.getElementById("tapR").onclick = function () { mostrar(idx + 1); };
+  document.getElementById("tapL").onclick = function () { mostrar(idx - 1); };
+
+  // Recebe o JSON do Pingolead.
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.type === "retro-data" && e.data.data) render(montar(e.data.data));
+  });
+  // Avisa o pai que está pronto pra receber.
+  if (window.parent) window.parent.postMessage({ type: "retro-ready" }, "*");
+</script>
+</body>
+</html>
