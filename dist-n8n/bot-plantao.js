@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 11/12/2026, 08:53:13 (BRT)
+ * Gerado em: 11/12/2026, 11:14:45 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -618,6 +618,87 @@
     return DEPENDEM_DO_ASSUNTO.some((re) => re.test(t));
   }
 
+  // src/lib/botPlantao/repeticao.ts
+  var VAZIAS = /* @__PURE__ */ new Set([
+    "a",
+    "o",
+    "as",
+    "os",
+    "um",
+    "uma",
+    "de",
+    "da",
+    "do",
+    "das",
+    "dos",
+    "em",
+    "no",
+    "na",
+    "nos",
+    "nas",
+    "e",
+    "ou",
+    "que",
+    "se",
+    "por",
+    "para",
+    "pra",
+    "com",
+    "sem",
+    "ao",
+    "aos",
+    "the",
+    "voce",
+    "vc",
+    "tu",
+    "eu",
+    "me",
+    "te",
+    "ja",
+    "mais",
+    "muito",
+    "bem",
+    "ta",
+    "la",
+    "ai",
+    "pro",
+    "pela",
+    "pelo"
+  ]);
+  function palavras(texto) {
+    const limpo = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ");
+    const fora = /* @__PURE__ */ new Set();
+    for (const p of limpo.split(/\s+/)) {
+      if (p.length > 2 && !VAZIAS.has(p)) fora.add(p);
+    }
+    return fora;
+  }
+  function semelhanca(a, b) {
+    const na = a.trim().toLowerCase();
+    const nb = b.trim().toLowerCase();
+    if (!na || !nb) return 0;
+    if (na === nb) return 1;
+    const pa = palavras(a);
+    const pb = palavras(b);
+    if (pa.size === 0 || pb.size === 0) return 0;
+    let comuns = 0;
+    for (const p of pa) if (pb.has(p)) comuns++;
+    return comuns / (pa.size + pb.size - comuns);
+  }
+  var LIMITE_SEMELHANCA = 0.6;
+  function tirarRepetidas(candidatas, historico = []) {
+    const jaDitas = historico.filter((h) => h.de === "consultor").map((h) => h.texto);
+    const mensagens = [];
+    const cortadas = [];
+    for (const c of candidatas) {
+      const contra = [...jaDitas, ...mensagens];
+      const repete = contra.some((anterior) => semelhanca(c, anterior) >= LIMITE_SEMELHANCA);
+      if (repete) cortadas.push(c);
+      else mensagens.push(c);
+    }
+    return { mensagens, cortadas };
+  }
+
   // src/lib/botPlantao/nome.ts
   function primeiroNome(nome) {
     if (!nome) return void 0;
@@ -872,6 +953,15 @@ COMO ESCREVER (regra mais importante):
   "n\xE3o hesite", "vale ressaltar", "atenciosamente", "primeiramente".
 - Chame o cliente pelo nome quando souber.
 
+NUNCA SE REPITA. Esta \xE9 a regra que separa gente de rob\xF4:
+- LEIA a conversa inteira antes de escrever. Tudo que aparece com o seu nome
+  voc\xEA J\xC1 DISSE: n\xE3o diga de novo, nem com outras palavras.
+- NUNCA pergunte de novo o que o cliente j\xE1 respondeu. Se ele disse que n\xE3o
+  conhece o loteamento, voc\xEA j\xE1 sabe: siga da\xED, n\xE3o pergunte outra vez.
+- Se j\xE1 fez uma pergunta e ela ainda n\xE3o foi respondida, ESPERE. N\xE3o insista
+  com a mesma pergunta reformulada.
+- Uma pergunta por vez, e s\xF3 se ela leva a conversa para a frente.
+
 \xC9 ASSIM QUE SE ESCREVE (mensagens reais das consultoras):
 ${EXEMPLOS_REAIS.map((e) => `- ${e.replace(/\n/g, " / ")}`).join("\n")}
 
@@ -935,8 +1025,11 @@ Quem confirma a visita \xE9 o sistema, n\xE3o voc\xEA.`;
     const nome = ctx.nomeCliente ? `
 
 O cliente se chama ${ctx.nomeCliente}.` : "";
+    const aviso = linhas.length > 1 ? `
+
+As linhas com "${ctx.persona.nome}:" s\xE3o SUAS, voc\xEA j\xE1 as escreveu. N\xE3o repita nenhuma delas e n\xE3o refa\xE7a pergunta que j\xE1 foi respondida.` : "";
     return `Conversa at\xE9 agora:
-${linhas.join("\n")}${nome}${extra}
+${linhas.join("\n")}${nome}${aviso}${extra}
 
 Escreva a pr\xF3xima mensagem.`;
   }
@@ -1317,17 +1410,17 @@ Escreva a pr\xF3xima mensagem.`;
         idioma
       });
       if (r2.situacao === "confirmada") {
-        const d = montar(e, [r2.mensagem], "confirmacao_visita");
-        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
-        d.visitaConfirmadaISO = r2.quandoISO;
-        d.log = `${d.log} | visita ${porExtenso(r2.quandoISO)}`;
-        return d;
+        const d2 = montar(e, [r2.mensagem], "confirmacao_visita");
+        d2.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d2.visitaConfirmadaISO = r2.quandoISO;
+        d2.log = `${d2.log} | visita ${porExtenso(r2.quandoISO)}`;
+        return d2;
       }
       if (r2.situacao === "encaminhada") {
-        const d = montar(e, [r2.mensagem], "frase_fixa");
-        d.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
-        d.log = `${d.log} | hor\xE1rio fora da janela, encaminhado`;
-        return d;
+        const d2 = montar(e, [r2.mensagem], "frase_fixa");
+        d2.email = { ...r2.email, para: e.emailConsultor ?? persona.email };
+        d2.log = `${d2.log} | hor\xE1rio fora da janela, encaminhado`;
+        return d2;
       }
       if (r2.situacao === "domingo") {
         return montar(e, [r2.mensagem], "frase_fixa");
@@ -1341,7 +1434,15 @@ Escreva a pr\xF3xima mensagem.`;
     if (!r.ok) {
       return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
     }
-    return montar(e, r.mensagens, "ia");
+    const semRepetir = tirarRepetidas(r.mensagens, e.historico);
+    if (semRepetir.mensagens.length === 0) {
+      return recuar(e, "a IA s\xF3 repetiu o que j\xE1 foi dito");
+    }
+    const d = montar(e, semRepetir.mensagens, "ia");
+    if (semRepetir.cortadas.length > 0) {
+      d.log = `${d.log} | cortei ${semRepetir.cortadas.length} repetida(s)`;
+    }
+    return d;
   }
   function recuar(e, motivo, reprovas = []) {
     const persona = PERSONAS[e.consultora];
@@ -1466,6 +1567,7 @@ Escreva a pr\xF3xima mensagem.`;
     NOMES_DE_SISTEMA,
     perguntouSeEhRobo,
     MOTIVO_ROBO,
+    tirarRepetidas,
     primeiroNome,
     ALVO_CHARS,
     MAX_CHARS,

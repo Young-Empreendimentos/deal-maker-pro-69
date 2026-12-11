@@ -118,7 +118,7 @@ as $$
 $$;
 
 create or replace function crm.bot_plantao_estado(p_telefone text)
-returns table (ja_respondeu boolean, ja_enviadas integer, calou_por_robo boolean)
+returns table (ja_respondeu boolean, ja_enviadas integer, calou_por_robo boolean, historico jsonb)
 language sql
 stable
 security definer
@@ -165,11 +165,41 @@ as $$
         -- codificação sobreviver a todo caminho até o banco. 'perguntou
         -- se %rob%' casa a mesma coisa e não depende de nada disso.
         and b.motivo like 'perguntou se %rob%'
-    ) as calou_por_robo;
+    ) as calou_por_robo,
+    -- A CONVERSA INTEIRA, para a IA enxergar o que ja foi dito.
+    --
+    -- Ate 11/12/2026 isto nao existia, e producao mandava para a IA uma linha
+    -- so: a ultima mensagem do lead. Resultado na primeira conversa de verdade
+    -- (10/12, 20h08): o bot perguntou "ja visitou o loteamento ou conhece a
+    -- localizacao?", a cliente respondeu "Ainda n", e dois minutos depois ele
+    -- perguntou "Ja conhece o Morada da Coxilha?". Ele nao sabia que ja tinha
+    -- perguntado, porque nao enxergava nada. Elen: "dava para ver que era um
+    -- robo".
+    --
+    -- 'consultor' e tudo que SAIU, do bot ou da pessoa: do ponto de vista da
+    -- conversa e o mesmo lado. A saudacao automatica do Chatwoot fica de fora
+    -- (ninguem a escreveu) e mensagem sem texto tambem (audio, foto).
+    (
+      select coalesce(
+        jsonb_agg(jsonb_build_object('de', x.de, 'texto', x.texto) order by x.msg_em),
+        '[]'::jsonb)
+      from (
+        select case when m.direcao = 'in' then 'cliente' else 'consultor' end as de,
+               btrim(replace(m.conteudo, chr(8203), '')) as texto,
+               m.msg_em
+        from crm.crm_atendimento_mensagens m, suf
+        where right(regexp_replace(m.telefone, '\D', '', 'g'), 8) = suf.s
+          and m.msg_em >= now() - interval '12 hours'
+          and coalesce(btrim(m.conteudo), '') <> ''
+          and not crm.bot_plantao_eh_saudacao_automatica(m.conteudo)
+        order by m.msg_em desc
+        limit 16
+      ) x
+    ) as historico;
 $$;
 
 comment on function crm.bot_plantao_estado(text) is
-  'Bot de Plantão · Diz se uma PESSOA já respondeu esse telefone (mensagem do próprio bot e saudação automática do Chatwoot não contam) e quantas mensagens o bot já mandou nas últimas 12h, e se alguém já perguntou se ele é robô (aí ele cala para sempre nessa conversa). Chamada pelo n8n antes de decidir.';
+  'Bot de Plantão · Diz se uma PESSOA já respondeu esse telefone (mensagem do próprio bot e saudação automática do Chatwoot não contam) e quantas mensagens o bot já mandou nas últimas 12h, se alguém já perguntou se ele é robô (aí ele cala para sempre nessa conversa), e a conversa das últimas 12h para a IA enxergar o que já foi dito. Chamada pelo n8n antes de decidir.';
 comment on function crm.bot_plantao_eh_saudacao_automatica(text) is
   'Bot de Plantão · A resposta automática do Chatwoot a lead novo ("aguarde um momento que um de nossos consultores irá lhe chamar"). Não é atendimento humano.';
 comment on function crm.bot_plantao_tem_marca_do_bot(text) is

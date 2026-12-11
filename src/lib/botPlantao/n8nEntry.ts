@@ -27,6 +27,7 @@
 import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
 import { ehRemetenteDeSistema, NOMES_DE_SISTEMA } from "./remetente";
 import { perguntouSeEhRobo, MOTIVO_ROBO } from "./robo";
+import { tirarRepetidas } from "./repeticao";
 import { primeiroNome } from "./nome";
 import {
   pareceEspanhol,
@@ -100,7 +101,14 @@ export interface EntradaDoBot {
   calouPorRobo?: boolean;
   /** Quantas mensagens o bot já mandou nesta conversa. */
   mensagensJaEnviadas?: number;
-  /** Conversa até agora, mais antiga primeiro. */
+  /**
+   * A conversa até agora, mais antiga primeiro. Vem de
+   * `crm.bot_plantao_estado().historico` (últimas 12h, no máximo 16 linhas).
+   *
+   * ⚠️ Até 11/12/2026 produção mandava SEMPRE uma linha só — a última
+   * mensagem do lead — e a IA respondia sem enxergar nada do que ela mesma
+   * já tinha dito. Era a causa de ela repetir pergunta já respondida.
+   */
   historico?: Array<{ de: "cliente" | "consultor"; texto: string }>;
   /** ⚠️ true = NÃO envia nada, só grava o que teria mandado. */
   modoSombra?: boolean;
@@ -451,7 +459,19 @@ export function concluir(e: EntradaDoBot, brutoDaIA: string): Decisao {
   if (!r.ok) {
     return recuar(e, `reprovado: ${resumirReprovas(r.reprovas)}`, r.reprovas);
   }
-  return montar(e, r.mensagens, "ia");
+
+  // 3) E não repete o que já foi dito. O histórico e o prompt fazem a IA
+  // repetir pouco; isto garante que, quando ela repetir, não sai. Ver
+  // `repeticao.ts` e a conversa de 10/12 que motivou as duas coisas.
+  const semRepetir = tirarRepetidas(r.mensagens, e.historico);
+  if (semRepetir.mensagens.length === 0) {
+    return recuar(e, "a IA só repetiu o que já foi dito");
+  }
+  const d = montar(e, semRepetir.mensagens, "ia");
+  if (semRepetir.cortadas.length > 0) {
+    d.log = `${d.log} | cortei ${semRepetir.cortadas.length} repetida(s)`;
+  }
+  return d;
 }
 
 
@@ -674,6 +694,7 @@ export const BotPlantao = {
   NOMES_DE_SISTEMA,
   perguntouSeEhRobo,
   MOTIVO_ROBO,
+  tirarRepetidas,
   primeiroNome,
   ALVO_CHARS,
   MAX_CHARS,
