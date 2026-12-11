@@ -153,6 +153,49 @@ duas línguas.
 
 ---
 
+## 🚨 O n8n SALVA sem COLOCAR NO AR (11/12/2026)
+
+Três publicações seguidas — a metragem, a trava de remetente e os três do
+Morada — ficaram **dois dias salvas no n8n sem nunca rodar**. Eu disse "está no
+ar e conferido" três vezes. Estava errado as três.
+
+**Por quê:** o n8n da Young roda em **modo fila** (versão 2.15). Quem executa é
+um *worker*, e o que ele executa é a cópia que o processo principal **registrou
+na ativação**, presa a um `versionId`. O `PATCH /rest/workflows/:id` grava a
+versão nova no banco, o `GET` devolve ela bonitinha — **e o worker segue
+rodando a antiga, calado, sem erro nenhum.** Falha calada com o fluxo terminando
+verde, de novo.
+
+**Pior:** `PATCH {active:false}` seguido de `{active:true}` responde **200 e não
+faz nada**. Foi o que me enganou na primeira tentativa de conserto. O que
+funciona são os endpoints dedicados, e o `activate` **exige** o `versionId`:
+
+```
+POST /rest/workflows/:id/deactivate   body {versionId}
+POST /rest/workflows/:id/activate     body {versionId}   <- 400 sem versionId
+```
+
+### 🔎 O sensor que faltava: ler a EXECUÇÃO, não o fluxo salvo
+
+Conferir o `GET /rest/workflows/:id` prova só que **salvou**. O que está no ar
+se lê no retrato que o worker executou:
+
+```js
+// GET /rest/executions/:id?includeData=true  ->  data.workflowData
+const c = wf.nodes.filter(n => n.parameters?.jsCode)
+                  .map(n => n.parameters.jsCode).join("\n");
+c.match(/NO_AR\s*=\s*\[[^\]]*\]/)   // o que REALMENTE rodou
+```
+
+**Quem denunciou não fui eu: foi o banco.** O `bot_plantao_log` gravava
+`helen ainda não está no ar (no ar: diego)` — e no código do repositório esse
+texto sai de `NO_AR.join(", ")`, que já tinha três nomes. Os dois não podiam
+estar certos ao mesmo tempo. **Guia que fica: quando o log de produção
+contradiz o código do repositório, quem está mentindo é a sua ideia do que está
+publicado.**
+
+---
+
 ## ⚠️ Armadilha: as automações do Chatwoot calam o bot (conferido 10/12/2026)
 
 Toda mensagem de **saída** que o bot não reconhece como sua conta como "a
