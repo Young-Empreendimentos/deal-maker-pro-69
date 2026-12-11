@@ -43,3 +43,8 @@ export const crmDb = supabase.schema("crm" as any);
 // Idem para as tabelas comercial_ (movidas para o schema `comercial`; views de compat no public).
 // Use `comercialDb` nas operações de tabela/view comercial_.
 export const comercialDb = supabase.schema("comercial" as any);
+
+// Schema `marketing` (Retrospectiva 2026, app VARGAS). Usado para chamar as RPCs
+// `retrospectiva_minha` / `retrospectiva_marcar_vista` (security definer; cada um só
+// enxerga os próprios números pelo e-mail do JWT). Não está no types.ts, por isso o cast.
+export const marketingDb = supabase.schema("marketing" as any);
