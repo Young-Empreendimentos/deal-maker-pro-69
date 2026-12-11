@@ -60,16 +60,36 @@ export function RetrospectivaBotao({ className }: { className?: string }) {
 export function Retrospectiva() {
   const { data } = useRetrospectiva();
   const [aberta, setAberta] = useState(false);
+  const [pronto, setPronto] = useState(false); // iframe carregado e dados entregues
   const boxRef = useRef<HTMLDivElement>(null);
   const autoAbriu = useRef(false);
 
-  // Abre sozinha 1x por carregamento, se ainda não foi vista.
+  const enviarDados = () => {
+    const win = boxRef.current?.querySelector("iframe")?.contentWindow;
+    if (win && data) win.postMessage({ type: "retro-data", data }, "*");
+  };
+
+  // Entrega os dados quando o template avisa que está pronto (`retro-ready`); o onLoad do
+  // iframe reforça. O iframe fica SEMPRE montado (escondido) pra abrir instantâneo.
   useEffect(() => {
-    if (data && data.visto === false && !autoAbriu.current) {
+    const onReady = (e: MessageEvent) => {
+      const win = boxRef.current?.querySelector("iframe")?.contentWindow;
+      if (e.data?.type === "retro-ready" && e.source === win) {
+        enviarDados();
+        setPronto(true);
+      }
+    };
+    window.addEventListener("message", onReady);
+    return () => window.removeEventListener("message", onReady);
+  }, [data]);
+
+  // Abre sozinha 1x — só quando o iframe já está pronto, pra abrir limpo (sem tela preta).
+  useEffect(() => {
+    if (data && data.visto === false && pronto && !autoAbriu.current) {
       autoAbriu.current = true;
       setAberta(true);
     }
-  }, [data]);
+  }, [data, pronto]);
 
   // Ouve o botão do header.
   useEffect(() => {
@@ -88,23 +108,14 @@ export function Retrospectiva() {
     return () => window.removeEventListener("keydown", onKey);
   }, [aberta]);
 
-  // Ao abrir: manda os dados pro iframe (quando ele avisa `retro-ready`) e marca como vista.
+  // Marca como vista ao abrir (fire-and-forget).
   useEffect(() => {
-    if (!aberta || !data) return;
-    const onMsg = (e: MessageEvent) => {
-      const win = boxRef.current?.querySelector("iframe")?.contentWindow;
-      if (e.data?.type === "retro-ready" && e.source === win) {
-        win?.postMessage({ type: "retro-data", data }, "*");
-      }
-    };
-    window.addEventListener("message", onMsg);
-    // marca como vista (fire-and-forget) — não bloqueia a abertura
+    if (!aberta) return;
     (marketingDb.rpc("retrospectiva_marcar_vista") as Promise<unknown>).then(
       () => {},
       () => {},
     );
-    return () => window.removeEventListener("message", onMsg);
-  }, [aberta, data]);
+  }, [aberta]);
 
   if (!data) return null;
 
@@ -118,13 +129,18 @@ export function Retrospectiva() {
         <Sparkles className="h-4 w-4" /> Retrospectiva 2026
       </button>
 
-      {aberta && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-2"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAberta(false);
-          }}
-        >
+      {/* Overlay SEMPRE montado: o iframe carrega escondido e abre na hora (sem tela preta).
+          Fechado = invisível e sem capturar clique. */}
+      <div
+        className={cn(
+          "fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-2 transition-opacity duration-150",
+          aberta ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setAberta(false);
+        }}
+      >
+        {aberta && (
           <button
             onClick={() => setAberta(false)}
             aria-label="Fechar"
@@ -132,20 +148,24 @@ export function Retrospectiva() {
           >
             ×
           </button>
-          <div
-            ref={boxRef}
-            className="h-[94vh] max-w-full overflow-hidden rounded-2xl bg-black"
-            style={{ aspectRatio: "9 / 16" }}
-          >
-            <iframe
-              title="Retrospectiva 2026"
-              src="/retrospectiva.html"
-              allow="autoplay"
-              className="h-full w-full border-0"
-            />
-          </div>
+        )}
+        <div
+          ref={boxRef}
+          className="h-[94vh] max-w-full overflow-hidden rounded-2xl bg-black"
+          style={{ aspectRatio: "9 / 16" }}
+        >
+          <iframe
+            title="Retrospectiva 2026"
+            src="/retrospectiva.html"
+            allow="autoplay"
+            className="h-full w-full border-0"
+            onLoad={() => {
+              enviarDados();
+              setPronto(true);
+            }}
+          />
         </div>
-      )}
+      </div>
     </>
   );
 }
