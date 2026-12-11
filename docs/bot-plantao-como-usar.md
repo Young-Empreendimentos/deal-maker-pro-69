@@ -153,6 +153,62 @@ duas línguas.
 
 ---
 
+## 👁️ A IA enxergava UMA linha da conversa (11/12/2026)
+
+✅ Elen, lendo a primeira conversa de verdade: *"não gostei da forma que
+falou, duplicado, dava para ver que era um robô"*.
+
+Ela estava certa, e a culpa não era da IA. Era cegueira.
+
+### O que acontecia
+
+```js
+historico: estado.historico || [{ de: 'cliente', texto: e.mensagemDoLead }]
+```
+
+`crm.bot_plantao_estado` **nunca devolveu `historico`**. Então o lado esquerdo
+era sempre `undefined`, e o que chegava na IA era isto, a conversa inteira:
+
+```
+Conversa até agora:
+Cliente: Gostaria de saber os valores
+```
+
+Uma linha. Ela não enxergava nada do que ela mesma tinha escrito dois minutos
+antes. O resultado, no dia 10/12:
+
+| hora | quem | |
+|---|---|---|
+| 20h06 | bot | "já visitou o loteamento ou **conhece a localização**?" |
+| 20h06 | cliente | "Ainda ñ" |
+| 20h08 | bot | "**Já conhece** o Morada da Coxilha?" ← **a mesma pergunta** |
+
+Não foi burrice do modelo: ele não tinha como saber. E repergunta é o jeito
+mais rápido de entregar que do outro lado tem máquina.
+
+### Três camadas, porque uma só não resolve
+
+| | o que faz | tipo |
+|---|---|---|
+| **1. Banco** | `bot_plantao_estado` devolve a conversa: até 16 mensagens das últimas 12h, mais antiga primeiro, com quem falou o quê | ⚙️ a causa |
+| **2. Prompt** | seção "NUNCA SE REPITA" + aviso de quais linhas são dela | ✨ guia |
+| **3. Trava** | `repeticao.ts` corta mensagem parecida demais com algo já dito | ⚙️ sensor |
+
+Sem a camada 1 a 2 não teria o que descrever, e a 3 não teria com o que
+comparar. **Guia reduz o erro; sensor garante.**
+
+⚠️ **O que a trava NÃO pega**, e está escrito no próprio arquivo: "já visitou
+o loteamento ou conhece a localização?" e "Já conhece o Morada da Coxilha?"
+quase não têm palavra em comum — a semelhança dá 0,18, bem abaixo do corte de
+0,6. Essa repetição quem resolve é o histórico e o prompt. Fingir que a trava
+resolve as duas seria mentir sobre o que ela faz.
+
+Em `'consultor'` entra tudo que **saiu**, do bot ou da pessoa: do ponto de
+vista da conversa é o mesmo lado. A saudação automática do Chatwoot fica de
+fora (ninguém a escreveu) e mensagem sem texto também (áudio, foto).
+
+---
+
 ## 🤐 Perguntou se é robô? O bot cala e não fala mais (11/12/2026)
 
 ✅ Elen: *"se pergunta se é humano, ou robô, ou atendimento automático, deve
@@ -1225,6 +1281,7 @@ group by 1 order by 1 desc;
 | `remetente de sistema, não é cliente` | quem escreveu é robô (EvolutionAPI, aviso do Young Marketing, cobrança do Financeiro) ou linha interna da Young ([por que existe](#-a-trava-que-entrou-junto-nem-tudo-que-escreve-é-cliente)) |
 | `perguntou se é robô: não falo mais nesta conversa` | perguntaram se é robô, humano ou atendimento automático. **Cala para sempre nessa conversa**, mesmo nas mensagens seguintes ([regra da Elen](#-perguntou-se-é-robô-o-bot-cala-e-não-fala-mais-11122026)) |
 | `já me despedi nesta conversa: não insisto` | já passou do teto de 6 mensagens e já disse a frase de despedida. Antes ele repetia a despedida a cada nova mensagem |
+| `a IA só repetiu o que já foi dito` | a IA escreveu só coisa que o bot já tinha dito nesta conversa; sai frase fixa no lugar ([por quê](#️-a-ia-enxergava-uma-linha-da-conversa-11122026)) |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
 | `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |
 | `sem persona para "X"` | consultora não cadastrada (ex.: Caroline, WhatsApp desconectado) |
