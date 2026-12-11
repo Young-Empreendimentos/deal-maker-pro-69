@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 10/12/2026, 09:40:46 (BRT)
+ * Gerado em: 11/12/2026, 08:53:13 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -583,6 +583,55 @@
     return false;
   }
 
+  // src/lib/botPlantao/robo.ts
+  var MOTIVO_ROBO = "perguntou se \xE9 rob\xF4";
+  function simples2(texto) {
+    return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  }
+  var DIRETAS = [
+    /\b(robo|robos|robozinho|robotico|bot|bots)\b/,
+    // "máquina" sozinha não: numa obra existe máquina de verdade. Vale quando
+    // a frase diz que a MÁQUINA é com quem se fala.
+    /\b(e|eh|es|voce e|vc e|tu e)\s+(um |uma )?maquina\b/,
+    // IA — "ia" sozinho NÃO entra: é o verbo ir ("eu ia visitar amanhã").
+    /\b(chatgpt|gpt|inteligencia artificial|ia generativa)\b/,
+    /\b(assistente|atendente|agente) virtual\b/,
+    /\batendimento (automatico|automatizado|eletronico|virtual)\b/,
+    // "é humano?", "vc é uma pessoa?", "é gente?"
+    /\b(e|eh|es|voce e|vc e|tu e|voces sao|vcs sao)\s+(um |uma )?(humano|humana|pessoa|gente|real)\b/,
+    /\bpessoa (de verdade|real)\b/,
+    /\bfalando com (um |uma )?(humano|humana|pessoa|gente|atendente|consultor|consultora|maquina|robo)\b/,
+    /\b(e|eh) (voce|vc|tu) mesmo\b/
+  ];
+  var DEPENDEM_DO_ASSUNTO = [
+    /\b(mensagem|mensagens|resposta|respostas|conversa|chat|texto)\b[^.?!]{0,25}\b(automatic|gravad)/,
+    /\b(automatic|gravad)\w*\b[^.?!]{0,25}\b(mensagem|mensagens|resposta|respostas|conversa|chat)\b/,
+    /\b(isso|isto|essa|esse|aqui) (e|eh) (um |uma )?(automatic|gravad)/,
+    /\b(e|eh) (automatico|automatica|gravado|gravada)\b/
+  ];
+  var E_ASSUNTO_DE_PAGAMENTO = /\b(debito|pagamento|pagamentos|pagar|parcela|parcelas|boleto|cobranca|pix|desconto|entrada|financiamento|transferencia)\b/;
+  function perguntouSeEhRobo(texto) {
+    const t = simples2(String(texto || ""));
+    if (!t.trim()) return false;
+    if (DIRETAS.some((re) => re.test(t))) return true;
+    if (E_ASSUNTO_DE_PAGAMENTO.test(t)) return false;
+    return DEPENDEM_DO_ASSUNTO.some((re) => re.test(t));
+  }
+
+  // src/lib/botPlantao/nome.ts
+  function primeiroNome(nome) {
+    if (!nome) return void 0;
+    const limpo = String(nome).replace(/[^\p{L}\s'-]+/gu, " ").replace(/\s+/g, " ").trim();
+    if (!limpo) return void 0;
+    for (const pedaco of limpo.split(" ")) {
+      const p = pedaco.replace(/^['-]+/, "").replace(/['-]+$/, "");
+      if (p.length < 2) continue;
+      if (/^(sr|sra|dr|dra|seu|dona)$/i.test(p)) continue;
+      return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+    }
+    return void 0;
+  }
+
   // src/lib/botPlantao/idioma.ts
   function semAcento(s) {
     return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -709,9 +758,11 @@
     return "Boa tarde";
   }
   function primeiraMensagem(nomeCliente, quando = /* @__PURE__ */ new Date(), idioma = "pt") {
-    if (idioma === "es") return primeiraMensagemES(emBRT(quando).hora, nomeCliente);
+    if (idioma === "es")
+      return primeiraMensagemES(emBRT(quando).hora, primeiroNome(nomeCliente));
     const s = saudacao(quando);
-    const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
+    const nome = primeiroNome(nomeCliente);
+    const cumprimento = nome ? `${s} ${nome}, tudo bem?` : `${s}, tudo bem?`;
     return `${cumprimento}
 Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
   }
@@ -758,7 +809,8 @@ Voc\xEA chegou at\xE9 n\xF3s atrav\xE9s de um an\xFAncio? \u{1F603}`;
     if (primeiraMensagemDoLead && veioDeAnuncio(primeiraMensagemDoLead, referralDoMeta)) {
       const s = saudacao(agora, idioma);
       const comoVai = idioma === "es" ? "\xBFc\xF3mo est\xE1s?" : "tudo bem?";
-      const cumprimento = nomeCliente ? `${s} ${nomeCliente}, ${comoVai}` : `${s}, ${comoVai}`;
+      const nome = primeiroNome(nomeCliente);
+      const cumprimento = nome ? `${s} ${nome}, ${comoVai}` : `${s}, ${comoVai}`;
       return [cumprimento, segundaMensagemComAnuncio(p, idioma)];
     }
     return abertura(p, nomeCliente, agora, idioma);
@@ -1111,12 +1163,6 @@ Escreva a pr\xF3xima mensagem.`;
       frase("bom_dia_retomada", quando)
     ];
   }
-  function primeiroNome(nome) {
-    if (!nome) return void 0;
-    const p = nome.trim().split(/\s+/)[0];
-    if (!p || p.length < 2 || /\d/.test(p)) return void 0;
-    return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
-  }
 
   // src/lib/botPlantao/n8nEntry.ts
   var LIMITE_MENSAGENS_POR_CONVERSA = 6;
@@ -1132,6 +1178,9 @@ Escreva a pr\xF3xima mensagem.`;
   function preparar(e) {
     const agora = e.agoraISO ? new Date(e.agoraISO) : /* @__PURE__ */ new Date();
     const ensaio = ensaiando(e);
+    if (e.calouPorRobo || perguntouSeEhRobo(e.mensagemDoLead)) {
+      return { etapa: "calar", motivo: `${MOTIVO_ROBO}: n\xE3o falo mais nesta conversa` };
+    }
     if (!ensaio && !botPodeFalar(agora)) {
       return { etapa: "calar", motivo: motivoDaJanela(agora) };
     }
@@ -1147,7 +1196,10 @@ Escreva a pr\xF3xima mensagem.`;
     }
     const idioma = idiomaDa(e);
     const jaEnviadas = e.mensagensJaEnviadas ?? 0;
-    if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
+    if (jaEnviadas > LIMITE_MENSAGENS_POR_CONVERSA) {
+      return { etapa: "calar", motivo: "j\xE1 me despedi nesta conversa: n\xE3o insisto" };
+    }
+    if (jaEnviadas === LIMITE_MENSAGENS_POR_CONVERSA) {
       return {
         etapa: "responder",
         decisao: montar(e, [frase("limite_de_mensagens", agora, idioma)], "frase_fixa")
@@ -1412,6 +1464,9 @@ Escreva a pr\xF3xima mensagem.`;
     personaDaInbox,
     ehRemetenteDeSistema,
     NOMES_DE_SISTEMA,
+    perguntouSeEhRobo,
+    MOTIVO_ROBO,
+    primeiroNome,
     ALVO_CHARS,
     MAX_CHARS,
     LIMITE_MENSAGENS_POR_CONVERSA

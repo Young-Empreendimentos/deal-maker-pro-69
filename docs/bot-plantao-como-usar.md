@@ -153,6 +153,58 @@ duas línguas.
 
 ---
 
+## 🤐 Perguntou se é robô? O bot cala e não fala mais (11/12/2026)
+
+✅ Elen: *"se pergunta se é humano, ou robô, ou atendimento automático, deve
+calar-se e não falar mais nada"*.
+
+Não é uma objeção para contornar. É **o fim da participação do bot naquela
+conversa**: ele não desmente, não desconversa, não responde "sou eu sim" —
+para de falar. Quem continua é o consultor, quando chegar.
+
+### Por que isso precisou de memória no banco
+
+Produção manda para o bot só a **última** mensagem do lead. Se a trava olhasse
+só ela, aconteceria isto:
+
+| | |
+|---|---|
+| cliente | "isso é um robô?" |
+| bot | *(cala — certo)* |
+| cliente | "oi? me responde" |
+| bot | *(volta a falar — **errado**)* |
+
+"oi? me responde" não tem nada de robô, e o bot não lembraria de nada. Então o
+silêncio fica **gravado**: a decisão de calar vai para o `bot_plantao_log` com
+motivo próprio, e `crm.bot_plantao_estado` passou a devolver
+**`calou_por_robo`** lendo esse motivo — sem janela de 12h, de propósito:
+*desconfiou uma vez, desconfiou sempre*.
+
+**Uma fonte só:** quem DETECTA a pergunta é o `robo.ts`. O banco apenas lembra
+que aconteceu. Não existe lista de frases duplicada no SQL.
+
+### A palavra que quase virou cilada: "automático"
+
+A regra manda calar em "atendimento automático". Mas neste negócio:
+
+> *"a parcela é débito automático?"*
+
+É assunto de **dinheiro**, não de robô — e calar aí seria calar exatamente na
+hora em que a pessoa está interessada. Então "automático" sozinho não cala:
+só conta quando o assunto é a **conversa** ("essa mensagem é automática?"), e
+**nunca** quando a frase fala de pagamento, parcela, boleto, entrada ou pix.
+
+Mesma ideia em "máquina" (numa obra existe máquina de verdade) e em "ia", que
+é o verbo ir — *"eu **ia** visitar amanhã"* não pode calar o bot.
+
+⚠️ **Ao acrescentar frase nova à trava, lembre da direção do erro:** pegar de
+menos faz o bot insistir com quem desconfiou (ruim). Pegar demais faz o bot
+calar numa conversa boa (também ruim, e invisível). As duas doem — por isso o
+`robo.test.ts` tem uma lista de frases que **NÃO** podem calar, do mesmo
+tamanho da lista das que têm que calar.
+
+---
+
 ## 🚨 O n8n SALVA sem COLOCAR NO AR (11/12/2026)
 
 Três publicações seguidas — a metragem, a trava de remetente e os três do
@@ -1171,6 +1223,8 @@ group by 1 order by 1 desc;
 | `a consultora já atende este contato` | uma **pessoa** já respondeu esse número antes. Mensagem do próprio bot e saudação automática do Chatwoot **não** contam — contaram até 09/12/2026, e era o que calava o bot ([o que aconteceu](#-a-primeira-noite-no-ar-o-bot-calava-a-si-mesmo-09122026)) |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
 | `remetente de sistema, não é cliente` | quem escreveu é robô (EvolutionAPI, aviso do Young Marketing, cobrança do Financeiro) ou linha interna da Young ([por que existe](#-a-trava-que-entrou-junto-nem-tudo-que-escreve-é-cliente)) |
+| `perguntou se é robô: não falo mais nesta conversa` | perguntaram se é robô, humano ou atendimento automático. **Cala para sempre nessa conversa**, mesmo nas mensagens seguintes ([regra da Elen](#-perguntou-se-é-robô-o-bot-cala-e-não-fala-mais-11122026)) |
+| `já me despedi nesta conversa: não insisto` | já passou do teto de 6 mensagens e já disse a frase de despedida. Antes ele repetia a despedida a cada nova mensagem |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
 | `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |
 | `sem persona para "X"` | consultora não cadastrada (ex.: Caroline, WhatsApp desconectado) |

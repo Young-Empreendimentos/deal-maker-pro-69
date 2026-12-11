@@ -12,11 +12,46 @@
  * Depois de importar, rode no botão "Execute workflow" ANTES de ativar.
  */
 
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, stat, readdir } from "node:fs/promises";
 import path from "node:path";
 
 const RAIZ = path.resolve(import.meta.dirname, "..");
 const SAIDA_DIR = path.join(RAIZ, "dist-n8n");
+
+/* ------------------------------------------------------------------ *
+ * ⚠️ O bloco tem que ser MAIS NOVO que a fonte.
+ *
+ * Este script NÃO compila nada: ele só embrulha `dist-n8n/bot-plantao.js`
+ * nos nós do n8n. Rodado sozinho depois de mexer no TypeScript, ele
+ * embrulha o bloco ANTIGO, grava os JSONs e termina dizendo que deu tudo
+ * certo — e o validador, que lê o mesmo bloco, concorda. Os dois ficam
+ * verdes sobre código que ninguém mais tem.
+ *
+ * 11/12/2026: aconteceu. Gerei os fluxos com um bloco de um dia antes e
+ * só descobri porque uma função nova "não existia" no validador.
+ *
+ * Quem compila é `build-n8n-bot.mjs`. O comando certo é `npm run bot:check`.
+ * ------------------------------------------------------------------ */
+{
+  const FONTE = path.join(RAIZ, "src/lib/botPlantao");
+  const bloco = await stat(path.join(SAIDA_DIR, "bot-plantao.js"));
+  let maisNova = null;
+  for (const nome of await readdir(FONTE)) {
+    if (!nome.endsWith(".ts") || nome.endsWith(".test.ts")) continue;
+    const st = await stat(path.join(FONTE, nome));
+    if (!maisNova || st.mtimeMs > maisNova.quando) maisNova = { nome, quando: st.mtimeMs };
+  }
+  if (maisNova && maisNova.quando > bloco.mtimeMs) {
+    console.error("");
+    console.error("❌ O bloco está VELHO: dist-n8n/bot-plantao.js é anterior a");
+    console.error(`   src/lib/botPlantao/${maisNova.nome}.`);
+    console.error("   Gerar agora embrulharia código que não é mais o seu.");
+    console.error("");
+    console.error("   Rode:  npm run bot:check");
+    process.exit(1);
+  }
+}
+
 const BLOCO = await readFile(path.join(SAIDA_DIR, "bot-plantao.js"), "utf8");
 
 let seq = 0;
@@ -240,6 +275,7 @@ const d = BotPlantao.decidirSemIA({
   referralDoMeta: e.referralDoMeta,
   consultoraJaRespondeu: estado.ja_respondeu === true,
   mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
+  calouPorRobo: estado.calou_por_robo === true,
   modoSombra: e.modoSombra === true,
   ensaio: e.ensaio === true,
 });
@@ -274,6 +310,7 @@ const entrada = {
   referralDoMeta: e.referralDoMeta,
   consultoraJaRespondeu: estado.ja_respondeu === true,
   mensagensJaEnviadas: Number(estado.ja_enviadas || 0),
+  calouPorRobo: estado.calou_por_robo === true,
   historico: estado.historico || [{ de: 'cliente', texto: e.mensagemDoLead }],
   modoSombra: e.modoSombra === true,
   ensaio: e.ensaio === true,

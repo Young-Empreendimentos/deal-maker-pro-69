@@ -26,6 +26,8 @@
 
 import { validar, resumirReprovas, ALVO_CHARS, MAX_CHARS } from "./estilo";
 import { ehRemetenteDeSistema, NOMES_DE_SISTEMA } from "./remetente";
+import { perguntouSeEhRobo, MOTIVO_ROBO } from "./robo";
+import { primeiroNome } from "./nome";
 import {
   pareceEspanhol,
   conversaEmEspanhol,
@@ -91,6 +93,11 @@ export interface EntradaDoBot {
   referralDoMeta?: boolean;
   /** A consultora já respondeu este telefone alguma vez? Se sim, o bot cala. */
   consultoraJaRespondeu?: boolean;
+  /**
+   * O bot já calou nesta conversa porque perguntaram se ele é robô?
+   * Vem de `crm.bot_plantao_estado().calou_por_robo`. Ver `robo.ts`.
+   */
+  calouPorRobo?: boolean;
   /** Quantas mensagens o bot já mandou nesta conversa. */
   mensagensJaEnviadas?: number;
   /** Conversa até agora, mais antiga primeiro. */
@@ -190,6 +197,17 @@ export function preparar(e: EntradaDoBot): Preparo {
   const agora = e.agoraISO ? new Date(e.agoraISO) : new Date();
   const ensaio = ensaiando(e);
 
+  // Regra da Elen (11/12/2026): perguntou se é robô, humano ou atendimento
+  // automático, o bot CALA e não fala mais nada nesta conversa. Vem antes de
+  // tudo, inclusive do relógio: o ensaio também respeita. Ver `robo.ts`.
+  //
+  // `calouPorRobo` é a memória disso (o banco lembra); `perguntouSeEhRobo` é
+  // a pergunta chegando agora. A primeira vez cai na segunda metade do ou,
+  // e o motivo gravado no log é o que faz a primeira valer daí em diante.
+  if (e.calouPorRobo || perguntouSeEhRobo(e.mensagemDoLead)) {
+    return { etapa: "calar", motivo: `${MOTIVO_ROBO}: não falo mais nesta conversa` };
+  }
+
   // O ensaio pula SÓ o relógio. Piloto, persona, limite e o resto
   // continuam valendo iguais — senão não seria ensaio, seria outro bot.
   if (!ensaio && !botPodeFalar(agora)) {
@@ -233,7 +251,16 @@ export function preparar(e: EntradaDoBot): Preparo {
   const idioma = idiomaDa(e);
 
   const jaEnviadas = e.mensagensJaEnviadas ?? 0;
-  if (jaEnviadas >= LIMITE_MENSAGENS_POR_CONVERSA) {
+
+  // No teto o bot se despede UMA vez e para. Antes daqui era `>=`, e a
+  // despedida saía de novo a cada mensagem nova da pessoa: na noite de
+  // 10/12/2026 a cliente recebeu "Vou te responder certinho amanhã,
+  // combinado?" às 20h13, respondeu "Ok." e levou a MESMA frase às 20h15.
+  // Despedir-se duas vezes é pior do que não se despedir.
+  if (jaEnviadas > LIMITE_MENSAGENS_POR_CONVERSA) {
+    return { etapa: "calar", motivo: "já me despedi nesta conversa: não insisto" };
+  }
+  if (jaEnviadas === LIMITE_MENSAGENS_POR_CONVERSA) {
     return {
       etapa: "responder",
       decisao: montar(e, [frase("limite_de_mensagens", agora, idioma)], "frase_fixa"),
@@ -645,6 +672,9 @@ export const BotPlantao = {
   personaDaInbox,
   ehRemetenteDeSistema,
   NOMES_DE_SISTEMA,
+  perguntouSeEhRobo,
+  MOTIVO_ROBO,
+  primeiroNome,
   ALVO_CHARS,
   MAX_CHARS,
   LIMITE_MENSAGENS_POR_CONVERSA,

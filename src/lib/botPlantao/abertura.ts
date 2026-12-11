@@ -25,6 +25,7 @@
 
 import { emBRT, ehAlmoco } from "./janela";
 import type { Idioma } from "./frases";
+import { primeiroNome } from "./nome";
 import {
   saudacaoES,
   primeiraMensagemES,
@@ -284,9 +285,12 @@ export function primeiraMensagem(
   quando: Date = new Date(),
   idioma: Idioma = "pt",
 ): string {
-  if (idioma === "es") return primeiraMensagemES(emBRT(quando).hora, nomeCliente);
+  if (idioma === "es")
+    return primeiraMensagemES(emBRT(quando).hora, primeiroNome(nomeCliente));
   const s = saudacao(quando);
-  const cumprimento = nomeCliente ? `${s} ${nomeCliente}, tudo bem?` : `${s}, tudo bem?`;
+  // Primeiro nome, nunca o nome cru do WhatsApp. Ver `nome.ts`.
+  const nome = primeiroNome(nomeCliente);
+  const cumprimento = nome ? `${s} ${nome}, tudo bem?` : `${s}, tudo bem?`;
   return `${cumprimento}\nVocê chegou até nós através de um anúncio? 😃`;
 }
 
@@ -429,9 +433,8 @@ export function aberturaAdaptativa(
   ) {
     const s = saudacao(agora, idioma);
     const comoVai = idioma === "es" ? "¿cómo estás?" : "tudo bem?";
-    const cumprimento = nomeCliente
-      ? `${s} ${nomeCliente}, ${comoVai}`
-      : `${s}, ${comoVai}`;
+    const nome = primeiroNome(nomeCliente);
+    const cumprimento = nome ? `${s} ${nome}, ${comoVai}` : `${s}, ${comoVai}`;
     return [cumprimento, segundaMensagemComAnuncio(p, idioma)];
   }
 

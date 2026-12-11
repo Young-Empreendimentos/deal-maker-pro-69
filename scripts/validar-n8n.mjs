@@ -814,7 +814,86 @@ for (const arquivo of ARQUIVOS) {
     } catch (e) {
       erro(`rodada com vários leads estourou: ${e.message}`);
     }
-    console.log(falhas === 0 ? "" : "");
+    /* ------------------------------------------------------------------ *
+ * A regra do robô e o teto de mensagens, provados NO BLOCO GERADO
+ *
+ * Os testes de unidade provam o TypeScript. Isto prova o que de fato vai
+ * para o n8n: o bundle, rodado de verdade, com o relógio preso às 20h.
+ * ------------------------------------------------------------------ */
+{
+  console.log("");
+  console.log("== a regra do robô, no bloco que vai para o n8n ==");
+  const blocoJs = await readFile(path.join(RAIZ, "dist-n8n/bot-plantao.js"), "utf8");
+  const FIXO = new Date("2026-12-15T23:00:00Z"); // 20h BRT, terça
+  class DataPresa extends Date {
+    constructor(...a) {
+      if (!a.length) super(FIXO.getTime());
+      else super(...a);
+    }
+    static now() {
+      return FIXO.getTime();
+    }
+  }
+  const ctxRobo = vm.createContext({ console, Date: DataPresa });
+  vm.runInContext(blocoJs, ctxRobo);
+  const B = ctxRobo.BotPlantao;
+  const base = {
+    consultora: NO_AR[0],
+    telefone: "5553999887700",
+    nomeCliente: "Teste",
+    mensagensJaEnviadas: 2,
+  };
+
+  for (const texto of [
+    "isso é um robô?",
+    "é bot?",
+    "estou falando com uma pessoa?",
+    "é atendimento automático?",
+  ]) {
+    const d = B.decidirSemIA({ ...base, mensagemDoLead: texto });
+    const calou = d.acao === "calar" && String(d.motivo || "").includes(B.MOTIVO_ROBO);
+    (calou ? ok : erro)(`"${texto}" -> ${calou ? "CALA" : "NÃO CALOU (" + d.motivo + ")"}`);
+  }
+
+  // o outro lado: falar de dinheiro não pode calar o bot
+  for (const texto of ["a parcela é débito automático?", "eu ia visitar amanhã"]) {
+    const pegou = B.perguntouSeEhRobo(texto);
+    (!pegou ? ok : erro)(`"${texto}" -> ${pegou ? "CALOU SEM MOTIVO" : "segue a conversa"}`);
+  }
+
+  const depois = B.decidirSemIA({ ...base, mensagemDoLead: "oi? me responde", calouPorRobo: true });
+  const seguiu = depois.acao === "calar" && String(depois.motivo || "").includes(B.MOTIVO_ROBO);
+  (seguiu ? ok : erro)(`já perguntou, agora "oi? me responde" -> ${seguiu ? "SEGUE CALADO" : "VOLTOU A FALAR"}`);
+
+  const teto = B.LIMITE_MENSAGENS_POR_CONVERSA;
+  const noTeto = B.decidirSemIA({ ...base, mensagemDoLead: "e os valores?", mensagensJaEnviadas: teto });
+  (noTeto.acao === "enviar" ? ok : erro)(
+    `no teto (${teto}) -> ${noTeto.acao === "enviar" ? "se despede: " + noTeto.mensagens.join(" ") : "NÃO se despediu"}`,
+  );
+  const passado = B.decidirSemIA({ ...base, mensagemDoLead: "Ok.", mensagensJaEnviadas: teto + 1 });
+  (passado.acao === "calar" ? ok : erro)(
+    `passado o teto -> ${passado.acao === "calar" ? "CALA (não repete a despedida)" : "REPETIU A DESPEDIDA"}`,
+  );
+
+  // O nome pela ABERTURA de verdade, que é o caminho que roda em produção.
+  const ab = B.decidirSemIA({
+    ...base,
+    nomeCliente: "Nanda Boeira 😎🌹🌞🌛",
+    mensagemDoLead: "Olá, vi seu anúncio",
+    mensagensJaEnviadas: 0,
+  });
+  const texto = (ab.mensagens || []).join(" ");
+  const limpo =
+    ab.acao === "enviar" &&
+    texto.includes("Nanda") &&
+    !texto.includes("Boeira") &&
+    !texto.includes("😎");
+  (limpo ? ok : erro)(
+    `nome do WhatsApp na abertura -> ${limpo ? "só o primeiro nome" : "SAIU CRU: " + texto.slice(0, 60)}`,
+  );
+}
+
+console.log(falhas === 0 ? "" : "");
     continue;
   }
 
