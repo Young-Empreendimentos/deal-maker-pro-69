@@ -23,6 +23,22 @@ import path from "node:path";
 import vm from "node:vm";
 
 const RAIZ = path.resolve(import.meta.dirname, "..");
+
+/**
+ * Quem está no ar, lido do BLOCO GERADO — não escrito à mão aqui.
+ *
+ * Antes isto era `const NO_AR = ["diego"]` cravado no validador. No dia em
+ * que a lista mudou (10/12/2026) o sensor acusou cinco falhas que não eram
+ * falhas: ele estava guardando a lista velha, não o fluxo. Sensor que repete
+ * o valor em vez de ler a fonte vira alarme falso.
+ */
+const NO_AR = await (async () => {
+  const bloco = await readFile(path.join(RAIZ, "dist-n8n/bot-plantao.js"), "utf8");
+  const ctx = vm.createContext({ console });
+  vm.runInContext(bloco, ctx);
+  return ctx.BotPlantao.NO_AR;
+})();
+
 const ARQUIVOS = [
   "workflow-fase1-sem-ia.json",
   "workflow-fase2-com-ia.json",
@@ -73,6 +89,34 @@ const CASOS_IGNORAR = [
   ["caixa do Financeiro", { ...PAYLOAD_CHATWOOT, inbox: { id: 6 } }],
   ["caixa do Licenciamento", { ...PAYLOAD_CHATWOOT, inbox: { id: 7 } }],
   ["mensagem vazia", { ...PAYLOAD_CHATWOOT, content: "   " }],
+  // 🤖 Remetentes de sistema, vistos de verdade nas caixas de vendas em
+  // 10/12/2026. O EvolutionAPI cai na caixa 17, da Luciane; o aviso do
+  // Young Marketing na 3 e na 5; o do Financeiro cai na 11, a do DIEGO.
+  [
+    "robô da Evolution",
+    { ...PAYLOAD_CHATWOOT, content: "🚀 Conectado com sucesso!",
+      sender: { ...PAYLOAD_CHATWOOT.sender, name: "EvolutionAPI" } },
+  ],
+  [
+    "aviso do Young Marketing",
+    { ...PAYLOAD_CHATWOOT, content: "🔔 Novo lead — Erico Verissimo",
+      sender: { ...PAYLOAD_CHATWOOT.sender, name: "Young Marketing" } },
+  ],
+  [
+    "cobrança do Financeiro na caixa do Diego",
+    { ...PAYLOAD_CHATWOOT, content: "Olá! 👋 Valores em atraso: Lote 257",
+      sender: { ...PAYLOAD_CHATWOOT.sender, name: "Financeiro - Young Empreendimentos" } },
+  ],
+  [
+    "outra linha da Young escrevendo na caixa",
+    { ...PAYLOAD_CHATWOOT, content: "apagou porque?",
+      sender: { ...PAYLOAD_CHATWOOT.sender, name: "Comercial Livramento" } },
+  ],
+  [
+    "robô que trocou de nome, mas o texto entrega",
+    { ...PAYLOAD_CHATWOOT, content: "🚀 Conectado com sucesso!",
+      sender: { ...PAYLOAD_CHATWOOT.sender, name: "Instancia 4" } },
+  ],
 ];
 
 /**
@@ -713,7 +757,11 @@ for (const arquivo of ARQUIVOS) {
       { ...LEAD_DA_FILA, telefone: "5553999000001" },
       { ...LEAD_DA_FILA, telefone: "5553999000002", minutos_desde_cadastro: 600 },
       { ...LEAD_DA_FILA, telefone: "5553999000003", inbox_id: 12 }, // sem persona
-      { ...LEAD_DA_FILA, telefone: "5553999000004", inbox_id: 3 }, // Helen: fora do piloto
+      { ...LEAD_DA_FILA, telefone: "5553999000004", inbox_id: 3 }, // Helen
+      // Robô no funil: o outbound PUXA conversa, então mandar aqui é pior
+      // ainda do que responder — ninguém pediu nada. Ver remetente.ts.
+      { ...LEAD_DA_FILA, telefone: "5553999000005", nome_cliente: "EvolutionAPI" },
+      { ...LEAD_DA_FILA, telefone: "5553999000006", nome_cliente: "Young Marketing" },
     ];
     try {
       const sai = rodarCodeNode(decidirOut.parameters.jsCode, {
@@ -737,8 +785,7 @@ for (const arquivo of ARQUIVOS) {
         );
       }
       // A TRAVA que torna seguro a sombra enxergar todo mundo: para sair de
-      // verdade é preciso estar no ar. A Helen não está.
-      const NO_AR = ["diego"];
+      // verdade é preciso estar no ar (NO_AR vem do bloco gerado, lá em cima).
       const foraDoAr = iaEnviar.filter((i) => !NO_AR.includes(i.json.consultora));
       (foraDoAr.length === 0 ? ok : erro)(
         foraDoAr.length
@@ -747,12 +794,17 @@ for (const arquivo of ARQUIVOS) {
       );
       const helen = sai.find((i) => Number(i.json.inbox_id) === 3)?.json;
       const semPersona = sai.find((i) => Number(i.json.inbox_id) === 12)?.json;
-      if (ENSAIO_LIGADO) {
+      if (!ENSAIO_LIGADO && NO_AR.includes("helen")) {
         ((helen?.mensagens?.length ?? 0) > 0 ? ok : erro)(
-          `  a sombra mostra quem está fora do piloto (helen: ${helen?.motivo || "montou a mensagem"})`,
+          `  a Helen está no ar e puxa conversa [${helen?.motivo || ""}]`,
         );
-        (String(helen?.log || "").startsWith("ENSAIO fora-do-piloto") ? ok : erro)(
-          `  e o log avisa que ela não está no ar: "${String(helen?.log || "").slice(0, 30)}"`,
+      }
+      // 🤖 A trava de remetente: robô não recebe "boa noite, tudo bem?".
+      for (const robo of ["EvolutionAPI", "Young Marketing"]) {
+        const r = sai.find((i) => i.json.nome_cliente === robo)?.json;
+        const calou = !(Array.isArray(r?.mensagens) && r.mensagens.length > 0);
+        (calou && r?.enviar !== true ? ok : erro)(
+          `  ${robo} no funil -> ${calou ? `cala [${r?.motivo}]` : "IA PUXAR CONVERSA (errado!)"}`,
         );
       }
       // Caixa sem persona continua calada: o bot não tem voz para imitar.
@@ -762,7 +814,86 @@ for (const arquivo of ARQUIVOS) {
     } catch (e) {
       erro(`rodada com vários leads estourou: ${e.message}`);
     }
-    console.log(falhas === 0 ? "" : "");
+    /* ------------------------------------------------------------------ *
+ * A regra do robô e o teto de mensagens, provados NO BLOCO GERADO
+ *
+ * Os testes de unidade provam o TypeScript. Isto prova o que de fato vai
+ * para o n8n: o bundle, rodado de verdade, com o relógio preso às 20h.
+ * ------------------------------------------------------------------ */
+{
+  console.log("");
+  console.log("== a regra do robô, no bloco que vai para o n8n ==");
+  const blocoJs = await readFile(path.join(RAIZ, "dist-n8n/bot-plantao.js"), "utf8");
+  const FIXO = new Date("2026-12-15T23:00:00Z"); // 20h BRT, terça
+  class DataPresa extends Date {
+    constructor(...a) {
+      if (!a.length) super(FIXO.getTime());
+      else super(...a);
+    }
+    static now() {
+      return FIXO.getTime();
+    }
+  }
+  const ctxRobo = vm.createContext({ console, Date: DataPresa });
+  vm.runInContext(blocoJs, ctxRobo);
+  const B = ctxRobo.BotPlantao;
+  const base = {
+    consultora: NO_AR[0],
+    telefone: "5553999887700",
+    nomeCliente: "Teste",
+    mensagensJaEnviadas: 2,
+  };
+
+  for (const texto of [
+    "isso é um robô?",
+    "é bot?",
+    "estou falando com uma pessoa?",
+    "é atendimento automático?",
+  ]) {
+    const d = B.decidirSemIA({ ...base, mensagemDoLead: texto });
+    const calou = d.acao === "calar" && String(d.motivo || "").includes(B.MOTIVO_ROBO);
+    (calou ? ok : erro)(`"${texto}" -> ${calou ? "CALA" : "NÃO CALOU (" + d.motivo + ")"}`);
+  }
+
+  // o outro lado: falar de dinheiro não pode calar o bot
+  for (const texto of ["a parcela é débito automático?", "eu ia visitar amanhã"]) {
+    const pegou = B.perguntouSeEhRobo(texto);
+    (!pegou ? ok : erro)(`"${texto}" -> ${pegou ? "CALOU SEM MOTIVO" : "segue a conversa"}`);
+  }
+
+  const depois = B.decidirSemIA({ ...base, mensagemDoLead: "oi? me responde", calouPorRobo: true });
+  const seguiu = depois.acao === "calar" && String(depois.motivo || "").includes(B.MOTIVO_ROBO);
+  (seguiu ? ok : erro)(`já perguntou, agora "oi? me responde" -> ${seguiu ? "SEGUE CALADO" : "VOLTOU A FALAR"}`);
+
+  const teto = B.LIMITE_MENSAGENS_POR_CONVERSA;
+  const noTeto = B.decidirSemIA({ ...base, mensagemDoLead: "e os valores?", mensagensJaEnviadas: teto });
+  (noTeto.acao === "enviar" ? ok : erro)(
+    `no teto (${teto}) -> ${noTeto.acao === "enviar" ? "se despede: " + noTeto.mensagens.join(" ") : "NÃO se despediu"}`,
+  );
+  const passado = B.decidirSemIA({ ...base, mensagemDoLead: "Ok.", mensagensJaEnviadas: teto + 1 });
+  (passado.acao === "calar" ? ok : erro)(
+    `passado o teto -> ${passado.acao === "calar" ? "CALA (não repete a despedida)" : "REPETIU A DESPEDIDA"}`,
+  );
+
+  // O nome pela ABERTURA de verdade, que é o caminho que roda em produção.
+  const ab = B.decidirSemIA({
+    ...base,
+    nomeCliente: "Nanda Boeira 😎🌹🌞🌛",
+    mensagemDoLead: "Olá, vi seu anúncio",
+    mensagensJaEnviadas: 0,
+  });
+  const texto = (ab.mensagens || []).join(" ");
+  const limpo =
+    ab.acao === "enviar" &&
+    texto.includes("Nanda") &&
+    !texto.includes("Boeira") &&
+    !texto.includes("😎");
+  (limpo ? ok : erro)(
+    `nome do WhatsApp na abertura -> ${limpo ? "só o primeiro nome" : "SAIU CRU: " + texto.slice(0, 60)}`,
+  );
+}
+
+console.log(falhas === 0 ? "" : "");
     continue;
   }
 
@@ -930,11 +1061,20 @@ for (const arquivo of ARQUIVOS) {
     }
 
     // ⚠️ O PILOTO. Ter persona não basta: só quem está em NO_AR fala.
-    // Sem isto, soltar o bot atinge as seis conversas de uma vez.
+    // Quem está no ar tem que falar — e falar do empreendimento CERTO, que
+    // é o erro caro aqui (trocar o Morada pelo Érico numa caixa). Quem está
+    // fora tem que calar dizendo por quê.
+    //
+    // Quem é quem vem de NO_AR, lido do bloco gerado: a lista mudou duas
+    // vezes em 10/12/2026 e este bloco não pode ser mais um lugar onde ela
+    // está escrita à mão.
     {
-      const CAIXA = { helen: 3, joana: 4, andreza: 5, bernardo: 15, luciane: 17 };
-      const foraDoAr = Object.keys(CAIXA);
-      for (const consultora of foraDoAr) {
+      const CAIXA = { helen: 3, joana: 4, andreza: 5, diego: 11, bernardo: 15, luciane: 17 };
+      const CASA = {
+        helen: "Érico Veríssimo", joana: "Érico Veríssimo", andreza: "Érico Veríssimo",
+        diego: "Morada da Coxilha", bernardo: "Morada da Coxilha", luciane: "Morada da Coxilha",
+      };
+      for (const consultora of Object.keys(CAIXA)) {
         try {
           const j = rodarCodeNode(decisor.parameters.jsCode, {
             json: { ja_respondeu: false, ja_enviadas: 0 },
@@ -955,9 +1095,22 @@ for (const arquivo of ARQUIVOS) {
             (j.enviar === false ? ok : erro)(
               `  e mesmo assim não envia (enviar = ${j.enviar})`,
             );
+          } else if (NO_AR.includes(consultora)) {
+            const dito = (j.mensagens || []).join(" ");
+            (!calou ? ok : erro)(
+              `${consultora} está no ar -> ${calou ? `CALOU (errado! ${j.motivo})` : "fala"}`,
+            );
+            const certa = CASA[consultora];
+            const errada = certa === "Morada da Coxilha" ? "Érico Veríssimo" : "Morada da Coxilha";
+            (dito.includes(certa) && !dito.includes(errada) ? ok : erro)(
+              `  e fala do ${certa}${dito.includes(errada) ? ` — MAS CITOU O ${errada}!` : ""}`,
+            );
           } else {
             (calou ? ok : erro)(
-              `${consultora} está fora do piloto -> ${calou ? 'cala' : 'FALOU (errado!)'}`,
+              `${consultora} NÃO está no ar -> ${calou ? "cala" : "FALOU (errado!)"}`,
+            );
+            (String(j.motivo || "").includes("ainda não está no ar") ? ok : erro)(
+              `  e o log diz por quê [${j.motivo}]`,
             );
           }
         } catch (e) {
@@ -1188,11 +1341,13 @@ for (const arquivo of ARQUIVOS) {
       );
     }
 
-    // Só o Diego está no ar; os outros calam antes de chegar no e-mail.
-    // O roteamento dos seis é conferido em followup.test.ts.
-    const porConsultor = [
-      ["diego", "diego@youngempreendimentos.com.br"],
-    ];
+    // Os seis estão no ar desde 10/12/2026, e o aviso de visita tem que ir
+    // para a caixa de e-mail CERTA. Mandar a visita do Érico para o Diego é
+    // o erro que ninguém vê no log — só o consultor que não recebeu.
+    // Só quem está no ar chega até aqui: quem está fora cala antes do
+    // e-mail. A lista sai de NO_AR, para não virar mais um lugar com a
+    // lista escrita à mão.
+    const porConsultor = NO_AR.map((c) => [c, `${c}@youngempreendimentos.com.br`]);
     for (const [consultora, esperado] of porConsultor) {
       try {
         const ctx = {

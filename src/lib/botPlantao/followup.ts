@@ -26,6 +26,7 @@
 
 import { emBRT } from "./janela";
 import { frase, type Idioma } from "./frases";
+import { primeiroNome } from "./nome";
 
 /** Começo da janela do bom dia (BRT). */
 export const BOM_DIA_HORA = 7;
@@ -112,11 +113,4 @@ export function mensagensDeBomDia(
     nome ? `Bom dia, ${nome}! 😃` : "Bom dia! 😃",
     frase("bom_dia_retomada", quando),
   ];
-}
-
-function primeiroNome(nome?: string): string | undefined {
-  if (!nome) return undefined;
-  const p = nome.trim().split(/\s+/)[0];
-  if (!p || p.length < 2 || /\d/.test(p)) return undefined;
-  return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
 }

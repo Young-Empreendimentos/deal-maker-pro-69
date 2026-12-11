@@ -108,6 +108,15 @@ COMO ESCREVER (regra mais importante):
   "não hesite", "vale ressaltar", "atenciosamente", "primeiramente".
 - Chame o cliente pelo nome quando souber.
 
+NUNCA SE REPITA. Esta é a regra que separa gente de robô:
+- LEIA a conversa inteira antes de escrever. Tudo que aparece com o seu nome
+  você JÁ DISSE: não diga de novo, nem com outras palavras.
+- NUNCA pergunte de novo o que o cliente já respondeu. Se ele disse que não
+  conhece o loteamento, você já sabe: siga daí, não pergunte outra vez.
+- Se já fez uma pergunta e ela ainda não foi respondida, ESPERE. Não insista
+  com a mesma pergunta reformulada.
+- Uma pergunta por vez, e só se ela leva a conversa para a frente.
+
 É ASSIM QUE SE ESCREVE (mensagens reais das consultoras):
 ${EXEMPLOS_REAIS.map((e) => `- ${e.replace(/\n/g, " / ")}`).join("\n")}
 
@@ -169,7 +178,15 @@ export function promptDeConversa(ctx: ContextoDaConversa): string {
   );
   const extra = ctx.instrucaoExtra ? `\n\n(${ctx.instrucaoExtra})` : "";
   const nome = ctx.nomeCliente ? `\n\nO cliente se chama ${ctx.nomeCliente}.` : "";
-  return `Conversa até agora:\n${linhas.join("\n")}${nome}${extra}\n\nEscreva a próxima mensagem.`;
+  const aviso =
+    linhas.length > 1
+      ? `\n\nAs linhas com "${ctx.persona.nome}:" são SUAS, você já as escreveu. ` +
+        `Não repita nenhuma delas e não refaça pergunta que já foi respondida.`
+      : "";
+  return (
+    `Conversa até agora:\n${linhas.join("\n")}${nome}${aviso}${extra}` +
+    `\n\nEscreva a próxima mensagem.`
+  );
 }
 
 /**

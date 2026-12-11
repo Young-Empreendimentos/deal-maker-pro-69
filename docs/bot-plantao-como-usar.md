@@ -3,8 +3,10 @@
 Passo a passo para colocar no ar. O projeto e as decisões estão em
 [bot-plantao-comercial.md](bot-plantao-comercial.md); aqui é só a operação.
 
-> 🔴 **NO AR DE VERDADE desde 08/12/2026, para o Diego.**
+> 🔴 **NO AR DE VERDADE desde 08/12/2026 — e para TRÊS desde 10/12/2026.**
 > ✅ Elen: *"vamos ativar hj de noite para o diego, a partir das 18h."*
+> ✅ Elen (10/12/2026): *"vamos deixar hoje o diego, o bernardo e a luciane"*
+> — os três do Morada. Ver a seção do alargamento logo abaixo.
 > O ensaio e a sombra estão **desligados** nos quatro fluxos. Da janela da noite
 > em diante, o que o bot decide **sai no WhatsApp do cliente**.
 >
@@ -15,6 +17,56 @@ Passo a passo para colocar no ar. O projeto e as decisões estão em
 > A ordem importa e foi respeitada na virada: **o ensaio cai primeiro, a sombra
 > depois.** Ensaio ligado com sombra desligada é o bot falando de verdade com
 > gente que não está no piloto.
+
+## 👥 O piloto cresceu: os três do Morada entraram (10/12/2026)
+
+✅ Elen: *"Sim, alarga"* e, logo depois, *"vamos deixar hoje o diego, o
+bernardo e a luciane"*. **No ar hoje: Diego, Bernardo e Luciane** — os três
+do Morada da Coxilha. Helen, Joana e Andreza (Érico Veríssimo) têm persona
+pronta e entram depois.
+
+O recorte em três é o mesmo cuidado do piloto, numa escala maior: hoje é a
+primeira noite com mais de uma pessoa, e os três falam do **mesmo**
+empreendimento. Se sair alguma coisa torta, sai num texto só, não em dois.
+
+O motivo de alargar foi o contrário do que a gente esperava. Em **duas noites no ar**, a
+caixa do Diego recebeu **um** lead novo fora do horário — o João Victor, à
+1h20 de 09/12. Na noite de 09→10/12 foram **341 decisões e zero envios**, e
+não por defeito: das 5 mensagens que caíram na caixa dele, todas eram de dois
+contatos que o Diego de verdade já atendia, mais um grupo. **O bot não estava
+errado, estava faminto.** Esperar "uma noite limpa" só com ele levaria semanas.
+
+No mesmo período caíram leads fora do horário nas caixas do **Bernardo**
+(18h21) e da **Joana** (19h12), as duas caladas.
+
+✅ Elen: *"Sim, alarga"*. `NO_AR` passou a ter os seis.
+
+### 🤖 A trava que entrou junto: nem tudo que escreve é cliente
+
+Alargar sozinho seria temerário. Olhando 30 dias das seis caixas, quem escreve
+além dos leads:
+
+| Quem | Caixa | O que manda |
+|---|---|---|
+| **EvolutionAPI** | 17 (Luciane) | `🚀 Conectado com sucesso!`, de 40 em 40 min |
+| **Young Marketing** | 3 e 5 | `🔔 Novo lead — Erico Verissimo` |
+| **Financeiro - Young Empreendimentos** | **11 (Diego)** | `Valores em atraso: Lote 257…` |
+| **Comercial Livramento / Cruz / Young Bagé** | 3, 11, 15 | conversa entre as lojas |
+
+Repara na terceira linha: cai na caixa do **Diego**, que já estava no ar. Na
+noite de 09→10/12 o bot ficou quieto com todos eles, mas **pelo motivo errado**
+— "a consultora já atende este contato", que é acidente: esses números têm
+muita conversa antiga. Num número interno novo o acidente não segura, e o bot
+responderia *"boa noite, tudo bem?"* para um aviso de sistema.
+
+[`src/lib/botPlantao/remetente.ts`](../src/lib/botPlantao/remetente.ts) decide
+pelo **nome** de quem escreveu e, como rede, pelo **texto** (se o robô trocar de
+nome amanhã, o `🚀` continua entregando). A trava roda nos três fluxos: na
+entrada do Chatwoot, no outbound que puxa lead do funil, e no bom dia das 7h45.
+
+⚖️ Ela **falha calando, nunca falando**. Se errar, o preço é um lead sem
+resposta automática. O preço do contrário é o bot cumprimentando um robô na
+frente da consultora.
 
 ### O que foi conferido no ar na virada (08/12/2026, 14h)
 
@@ -98,6 +150,201 @@ duas línguas.
 |---|---|
 | `metragem.test.ts` | 40 casos: 14 perguntas **reais** de lead (pt e es), 6 misturadas com valor que têm de virar dinheiro, o idioma "na medida que", o texto passando no `validar()` nas 6 personas × 2 línguas × todo momento do relógio, e cada loteamento com o seu número |
 | `validar-n8n.mjs` | 4 casos rodados **no nó gerado**, provando que a etapa não é `perguntar_ia` |
+
+---
+
+## 👁️ A IA enxergava UMA linha da conversa (11/12/2026)
+
+✅ Elen, lendo a primeira conversa de verdade: *"não gostei da forma que
+falou, duplicado, dava para ver que era um robô"*.
+
+Ela estava certa, e a culpa não era da IA. Era cegueira.
+
+### O que acontecia
+
+```js
+historico: estado.historico || [{ de: 'cliente', texto: e.mensagemDoLead }]
+```
+
+`crm.bot_plantao_estado` **nunca devolveu `historico`**. Então o lado esquerdo
+era sempre `undefined`, e o que chegava na IA era isto, a conversa inteira:
+
+```
+Conversa até agora:
+Cliente: Gostaria de saber os valores
+```
+
+Uma linha. Ela não enxergava nada do que ela mesma tinha escrito dois minutos
+antes. O resultado, no dia 10/12:
+
+| hora | quem | |
+|---|---|---|
+| 20h06 | bot | "já visitou o loteamento ou **conhece a localização**?" |
+| 20h06 | cliente | "Ainda ñ" |
+| 20h08 | bot | "**Já conhece** o Morada da Coxilha?" ← **a mesma pergunta** |
+
+Não foi burrice do modelo: ele não tinha como saber. E repergunta é o jeito
+mais rápido de entregar que do outro lado tem máquina.
+
+### Três camadas, porque uma só não resolve
+
+| | o que faz | tipo |
+|---|---|---|
+| **1. Banco** | `bot_plantao_estado` devolve a conversa: até 16 mensagens das últimas 12h, mais antiga primeiro, com quem falou o quê | ⚙️ a causa |
+| **2. Prompt** | seção "NUNCA SE REPITA" + aviso de quais linhas são dela | ✨ guia |
+| **3. Trava** | `repeticao.ts` corta mensagem parecida demais com algo já dito | ⚙️ sensor |
+
+Sem a camada 1 a 2 não teria o que descrever, e a 3 não teria com o que
+comparar. **Guia reduz o erro; sensor garante.**
+
+⚠️ **O que a trava NÃO pega**, e está escrito no próprio arquivo: "já visitou
+o loteamento ou conhece a localização?" e "Já conhece o Morada da Coxilha?"
+quase não têm palavra em comum — a semelhança dá 0,18, bem abaixo do corte de
+0,6. Essa repetição quem resolve é o histórico e o prompt. Fingir que a trava
+resolve as duas seria mentir sobre o que ela faz.
+
+Em `'consultor'` entra tudo que **saiu**, do bot ou da pessoa: do ponto de
+vista da conversa é o mesmo lado. A saudação automática do Chatwoot fica de
+fora (ninguém a escreveu) e mensagem sem texto também (áudio, foto).
+
+---
+
+## 🤐 Perguntou se é robô? O bot cala e não fala mais (11/12/2026)
+
+✅ Elen: *"se pergunta se é humano, ou robô, ou atendimento automático, deve
+calar-se e não falar mais nada"*.
+
+Não é uma objeção para contornar. É **o fim da participação do bot naquela
+conversa**: ele não desmente, não desconversa, não responde "sou eu sim" —
+para de falar. Quem continua é o consultor, quando chegar.
+
+### Por que isso precisou de memória no banco
+
+Produção manda para o bot só a **última** mensagem do lead. Se a trava olhasse
+só ela, aconteceria isto:
+
+| | |
+|---|---|
+| cliente | "isso é um robô?" |
+| bot | *(cala — certo)* |
+| cliente | "oi? me responde" |
+| bot | *(volta a falar — **errado**)* |
+
+"oi? me responde" não tem nada de robô, e o bot não lembraria de nada. Então o
+silêncio fica **gravado**: a decisão de calar vai para o `bot_plantao_log` com
+motivo próprio, e `crm.bot_plantao_estado` passou a devolver
+**`calou_por_robo`** lendo esse motivo — sem janela de 12h, de propósito:
+*desconfiou uma vez, desconfiou sempre*.
+
+**Uma fonte só:** quem DETECTA a pergunta é o `robo.ts`. O banco apenas lembra
+que aconteceu. Não existe lista de frases duplicada no SQL.
+
+### A palavra que quase virou cilada: "automático"
+
+A regra manda calar em "atendimento automático". Mas neste negócio:
+
+> *"a parcela é débito automático?"*
+
+É assunto de **dinheiro**, não de robô — e calar aí seria calar exatamente na
+hora em que a pessoa está interessada. Então "automático" sozinho não cala:
+só conta quando o assunto é a **conversa** ("essa mensagem é automática?"), e
+**nunca** quando a frase fala de pagamento, parcela, boleto, entrada ou pix.
+
+Mesma ideia em "máquina" (numa obra existe máquina de verdade) e em "ia", que
+é o verbo ir — *"eu **ia** visitar amanhã"* não pode calar o bot.
+
+⚠️ **Ao acrescentar frase nova à trava, lembre da direção do erro:** pegar de
+menos faz o bot insistir com quem desconfiou (ruim). Pegar demais faz o bot
+calar numa conversa boa (também ruim, e invisível). As duas doem — por isso o
+`robo.test.ts` tem uma lista de frases que **NÃO** podem calar, do mesmo
+tamanho da lista das que têm que calar.
+
+---
+
+## 🚨 O n8n SALVA sem COLOCAR NO AR (11/12/2026)
+
+Três publicações seguidas — a metragem, a trava de remetente e os três do
+Morada — ficaram **dois dias salvas no n8n sem nunca rodar**. Eu disse "está no
+ar e conferido" três vezes. Estava errado as três.
+
+**Por quê:** o n8n da Young roda em **modo fila** (versão 2.15). Quem executa é
+um *worker*, e o que ele executa é a cópia que o processo principal **registrou
+na ativação**, presa a um `versionId`. O `PATCH /rest/workflows/:id` grava a
+versão nova no banco, o `GET` devolve ela bonitinha — **e o worker segue
+rodando a antiga, calado, sem erro nenhum.** Falha calada com o fluxo terminando
+verde, de novo.
+
+**Pior:** `PATCH {active:false}` seguido de `{active:true}` responde **200 e não
+faz nada**. Foi o que me enganou na primeira tentativa de conserto. O que
+funciona são os endpoints dedicados, e o `activate` **exige** o `versionId`:
+
+```
+POST /rest/workflows/:id/deactivate   body {versionId}
+POST /rest/workflows/:id/activate     body {versionId}   <- 400 sem versionId
+```
+
+### 🔎 O sensor que faltava: ler a EXECUÇÃO, não o fluxo salvo
+
+Conferir o `GET /rest/workflows/:id` prova só que **salvou**. O que está no ar
+se lê no retrato que o worker executou:
+
+```js
+// GET /rest/executions/:id?includeData=true  ->  data.workflowData
+const c = wf.nodes.filter(n => n.parameters?.jsCode)
+                  .map(n => n.parameters.jsCode).join("\n");
+c.match(/NO_AR\s*=\s*\[[^\]]*\]/)   // o que REALMENTE rodou
+```
+
+**Quem denunciou não fui eu: foi o banco.** O `bot_plantao_log` gravava
+`helen ainda não está no ar (no ar: diego)` — e no código do repositório esse
+texto sai de `NO_AR.join(", ")`, que já tinha três nomes. Os dois não podiam
+estar certos ao mesmo tempo. **Guia que fica: quando o log de produção
+contradiz o código do repositório, quem está mentindo é a sua ideia do que está
+publicado.**
+
+---
+
+## ⚠️ Armadilha: as automações do Chatwoot calam o bot (conferido 10/12/2026)
+
+Toda mensagem de **saída** que o bot não reconhece como sua conta como "a
+consultora já atende este contato" — e ele cala. A saudação automática já está
+travada (`crm.bot_plantao_eh_saudacao_automatica`). **Mas ela não é a única
+automação que existe nessa conta do Chatwoot.** Varrendo 90 dias:
+
+| Texto automático | Contatos | Última vez | Travado? |
+|---|---|---|---|
+| `Que bom que se interessou… irá lhe chamar!` | 153 | **ainda hoje** | ✅ sim |
+| `Oi, tudo bem? Você chegou até nós através de um anúncio? 😃` | 153 | 16/11/2026 | ❌ não |
+| `Olá! Gostaríamos de saber se deseja dar continuidade… Digite 1` | 25 | 23/11/2026 | ❌ não |
+| `Como não recebemos seu retorno, estamos encerrando este atendimento…` | 17 | 23/11/2026 | ❌ não |
+| `Perfeito! Seu atendimento continuará normalmente…` | 1 | — | ❌ não |
+
+As quatro de baixo **estão desligadas** hoje, e por isso não atrapalham. Mas
+elas moram no Chatwoot, não no código: **se alguém religar qualquer uma delas,
+o bot emudece naquele contato** e o fluxo continua verde, sem erro nenhum.
+
+🔎 **Se o bot parar de falar sem motivo, a primeira pergunta é essa:** ligaram
+alguma automação no Chatwoot? A consulta que responde:
+
+```sql
+select count(*) vezes, count(distinct telefone) contatos,
+       crm.bot_plantao_eh_saudacao_automatica(conteudo) as travado,
+       left(conteudo, 80) as texto
+from crm.crm_atendimento_mensagens
+where direcao='out' and msg_em >= now() - interval '7 days'
+  and not crm.bot_plantao_tem_marca_do_bot(conteudo)
+group by conteudo having count(distinct telefone) >= 3
+order by contatos desc;
+```
+
+Texto idêntico para muitos contatos = automação. **Gente não repete frase
+igualzinha para 20 pessoas** — com uma exceção que aparece na consulta: as
+aberturas prontas que a consultora manda ela mesma (`*Luciane Hoffmann:* Boa
+tarde`). Essas são gente de verdade e o bot deve calar mesmo.
+
+⚠️ Travar texto novo é mexer na direção PERIGOSA: errar aqui faz o bot
+**falar** em cima de uma conversa que a pessoa está atendendo. Só travar texto
+que se provou automático na consulta acima.
 
 ---
 
@@ -686,22 +933,23 @@ cadastros dos últimos 30 dias:
 
 | Caixa | Quem atende | Leads em 30 dias | Tem persona? |
 |---|---|---|---|
-| 3 | Helen | 172 | sim |
-| 4 | Joana | 147 | sim |
-| 5 | Comercial Erico (Andreza) | 159 | sim |
+| 3 | Helen | 172 | sim — aguardando |
+| 4 | Joana | 147 | sim — aguardando |
+| 5 | Comercial Erico (Andreza) | 159 | sim — aguardando |
 | 11 | **Diego** | 52 | sim — **no ar** |
 | 12 | Carolini | **205** | ❌ não |
 | 14 | Andreice | 14 | ❌ não |
-| 15 | Bernardo | 66 | sim |
+| 15 | Bernardo | 66 | sim — **no ar** |
 | 16 | Tuane (instância Silvia) | 0 | ❌ não |
-| 17 | Luciane | 115 | sim |
+| 17 | Luciane | 115 | sim — **no ar** |
 
 Sem persona, o bot **cala** — é o comportamento certo, ele não inventa nome.
 Mas vale saber: a **Carolini é quem mais recebe lead** da casa e o bot não a
 conhece. Foi dela, aliás, que saiu o molde de abertura que todos usam.
 
-Hoje isso não muda nada, porque só o Diego está no ar. Vira decisão quando
-for soltar mais gente.
+Desde 10/12/2026 os seis que têm persona estão no ar, então **a Carolini é a
+maior caixa que o bot não cobre** — 205 leads em 30 dias, quatro vezes o
+Diego. Cadastrar a persona dela é a próxima decisão da Elen.
 
 ---
 
@@ -1030,6 +1278,10 @@ group by 1 order by 1 desc;
 | `perguntou a metragem` | respondeu "partem de 200m²" sozinho, sem IA |
 | `a consultora já atende este contato` | uma **pessoa** já respondeu esse número antes. Mensagem do próprio bot e saudação automática do Chatwoot **não** contam — contaram até 09/12/2026, e era o que calava o bot ([o que aconteceu](#-a-primeira-noite-no-ar-o-bot-calava-a-si-mesmo-09122026)) |
 | `caixa N não é de vendas` | Financeiro, Licenciamento, Marketing, ADM, Engenharia |
+| `remetente de sistema, não é cliente` | quem escreveu é robô (EvolutionAPI, aviso do Young Marketing, cobrança do Financeiro) ou linha interna da Young ([por que existe](#-a-trava-que-entrou-junto-nem-tudo-que-escreve-é-cliente)) |
+| `perguntou se é robô: não falo mais nesta conversa` | perguntaram se é robô, humano ou atendimento automático. **Cala para sempre nessa conversa**, mesmo nas mensagens seguintes ([regra da Elen](#-perguntou-se-é-robô-o-bot-cala-e-não-fala-mais-11122026)) |
+| `já me despedi nesta conversa: não insisto` | já passou do teto de 6 mensagens e já disse a frase de despedida. Antes ele repetia a despedida a cada nova mensagem |
+| `a IA só repetiu o que já foi dito` | a IA escreveu só coisa que o bot já tinha dito nesta conversa; sai frase fixa no lugar ([por quê](#️-a-ia-enxergava-uma-linha-da-conversa-11122026)) |
 | `madrugada: não se chama ninguém` | o bot responde de madrugada, mas não puxa conversa |
 | `nota interna` / `mensagem de saída` | não é mensagem de cliente chegando |
 | `sem persona para "X"` | consultora não cadastrada (ex.: Caroline, WhatsApp desconectado) |
