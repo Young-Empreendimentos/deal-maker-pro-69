@@ -99,7 +99,18 @@ const SINAIS_ESPANHOL: RegExp[] = [
   /\bcomo\s+estas?\b/i,
   /\bque\s+tal\b/i,
   /\bme\s+interesa\b/i,
-  /\bpor\s+favor\b/i,
+  // ⛔ "por favor" ESTEVE AQUI e custou uma conversa inteira (13/12/2026).
+  //
+  // Uma lead da região pediu o mapa assim: "...dos terrenos por favor?".
+  // Nada ali tem marca portuguesa: sem til, sem ç, sem "você", sem "não".
+  // Então bastou o "por favor" para a conta dar ESPANHOL -- e, como
+  // `conversaEmEspanhol` olha o histórico inteiro, a conversa ficou em
+  // espanhol até o fim: ela seguiu escrevendo em português e recebendo
+  // "¿conoces la zona?" no nome do consultor.
+  //
+  // "Por favor" é exatamente a mesma coisa nas duas línguas. A regra no topo
+  // deste arquivo já dizia "nada que as duas línguas dividam" -- esta linha
+  // era a única que desobedecia. NÃO RECOLOCAR.
   /\bmanana\b/i,
   /\bentrega\s+inicial\b/i,
   /\bvoy\b/i,

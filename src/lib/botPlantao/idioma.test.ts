@@ -143,4 +143,57 @@ describe("a conversa inteira, não só a última linha", () => {
     expect(conversaEmEspanhol("Hola")).toBe(true);
     expect(conversaEmEspanhol("Bom dia")).toBe(false);
   });
+
+  /* ------------------------------------------------------------------ *
+   * "por favor" — o defeito de 13/12/2026
+   *
+   * Uma lead escreveu um pedido terminado em "por favor" e o bot virou para
+   * o espanhol pelo resto da conversa. "Por favor" é a MESMA coisa nas duas
+   * línguas; não é sinal de nada.
+   *
+   * As frases abaixo são inventadas, com a mesma forma da real: pedido
+   * educado, sem til, sem ç e sem nenhuma palavra só portuguesa — que é
+   * exatamente a combinação que deixava o "por favor" decidir sozinho.
+   * ------------------------------------------------------------------ */
+
+  it("'por favor' não é espanhol — o pedido que custou a conversa", () => {
+    expect(pareceEspanhol("Me manda o mapa dos terrenos por favor?")).toBe(false);
+  });
+
+  it("'por favor' em pedidos comuns do dia a dia", () => {
+    for (const frase of [
+      "Me manda os valores por favor",
+      "Pode me enviar o mapa por favor",
+      "Por favor me liga",
+      "Me chama mais tarde por favor",
+      "Só um momento por favor",
+    ]) {
+      expect(pareceEspanhol(frase)).toBe(false);
+    }
+  });
+
+  it("'por favor' em espanhol de verdade continua pegando pelo resto", () => {
+    // Aqui o espanhol está em "quiero"/"información", não no "por favor".
+    expect(pareceEspanhol("Quiero información por favor")).toBe(true);
+    expect(pareceEspanhol("¿Me pasas la ubicación, por favor?")).toBe(true);
+  });
+
+  it("uma conversa inteira de brasileiro fica em português", () => {
+    const daLead = [
+      "Boa tarde",
+      "Gostaria de saber sobre os terrenos?",
+      "Me manda o mapa dos terrenos por favor?",
+      "Sou de outra cidade",
+      "Vou passar aí amanhã de manhã",
+      "Sim",
+      "Si",
+    ];
+    for (const m of daLead) expect(pareceEspanhol(m)).toBe(false);
+    expect(
+      conversaEmEspanhol(
+        "Si",
+        daLead.map((texto) => ({ de: "cliente" as const, texto })),
+      ),
+    ).toBe(false);
+  });
 });

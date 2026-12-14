@@ -340,3 +340,86 @@ revoke all on function crm.bot_plantao_followup_manha() from public, anon, authe
 grant execute on function crm.bot_plantao_followup_manha() to service_role;
 
 notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- A TRAVA DE ULTIMA HORA · não dizer duas vezes a mesma coisa.
+--
+-- 13/12/2026. Duas mensagens da cliente com 12 segundos de diferença viraram
+-- DUAS decisões. As duas leram o mesmo estado ("já enviei 6 mensagens"), as
+-- duas escolheram a despedida, e as duas mandaram -- com 60 s de intervalo:
+--
+--   14:59:35  "Te respondo todo bien mañana, ¿te parece?"
+--   15:00:35  "Te respondo todo bien mañana, ¿te parece?"
+--
+-- repeticao.ts não viu nada, e estava certa: ela compara com o histórico, e
+-- no histórico a primeira ainda não existia. Nenhuma das duas execuções
+-- PODIA saber da outra -- cada uma só enxerga o que já está gravado.
+--
+-- Este é o único lugar que as duas enxergam ao mesmo tempo. O insert com
+-- chave primária é ATÔMICO: das duas, exatamente uma ganha.
+--
+-- Já aplicada em produção: migration bot_plantao_trava_de_ultima_hora.
+-- ============================================================================
+
+create table if not exists crm.bot_plantao_falas (
+  telefone_suf text        not null,
+  hash_texto   text        not null,
+  dito_em      timestamptz not null default now(),
+  primary key (telefone_suf, hash_texto)
+);
+
+alter table crm.bot_plantao_falas enable row level security;
+-- Sem policy de propósito: quem escreve é o n8n, com chave secreta (ignora
+-- RLS). Ninguém mais tem o que fazer aqui.
+revoke all on table crm.bot_plantao_falas from public, anon, authenticated;
+grant select, insert, delete on table crm.bot_plantao_falas to service_role;
+
+create index if not exists bot_plantao_falas_dito_em
+  on crm.bot_plantao_falas (dito_em);
+
+create or replace function crm.bot_plantao_posso_dizer(
+  p_telefone text,
+  p_texto    text,
+  p_minutos  integer default 30
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = crm, public
+as $$
+declare
+  v_suf   text;
+  v_texto text;
+  v_n     integer;
+begin
+  v_suf := right(regexp_replace(coalesce(p_telefone, ''), '\D', '', 'g'), 8);
+  -- chr(8203) é a marca invisível do bot; sem tirar, a mesma frase teria
+  -- hash diferente.
+  v_texto := btrim(replace(coalesce(p_texto, ''), chr(8203), ''));
+
+  -- ⚠️ FALHA ABERTA, DE PROPÓSITO. Sem telefone ou sem texto não há como
+  -- julgar, e aí o bot FALA. Lead sem resposta custa mais caro do que lead
+  -- que recebeu frase repetida -- a mesma assimetria de idioma.ts.
+  if length(v_suf) < 8 or v_texto = '' then
+    return true;
+  end if;
+
+  delete from crm.bot_plantao_falas
+   where telefone_suf = v_suf
+     and dito_em < now() - make_interval(mins => greatest(p_minutos, 1));
+
+  insert into crm.bot_plantao_falas (telefone_suf, hash_texto)
+  values (v_suf, md5(lower(v_texto)))
+  on conflict (telefone_suf, hash_texto) do nothing;
+
+  get diagnostics v_n = row_count;
+  -- ganhou a corrida (gravou) = pode dizer. Perdeu = já foi dito.
+  return v_n > 0;
+end;
+$$;
+
+revoke all on function crm.bot_plantao_posso_dizer(text, text, integer)
+  from public, anon, authenticated;
+grant execute on function crm.bot_plantao_posso_dizer(text, text, integer)
+  to service_role;

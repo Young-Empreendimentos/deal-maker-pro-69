@@ -411,6 +411,39 @@ for (const item of $input.all()) {
 }
 return saida;`;
 
+const SO_O_QUE_E_NOVO = `// TRAVA DE ULTIMA HORA: nao dizer duas vezes a mesma coisa.
+//
+// 13/12/2026. Duas mensagens da cliente com 12 segundos de diferenca viraram
+// DUAS decisoes. As duas leram o mesmo estado ("ja enviei 6"), as duas
+// escolheram a despedida, e as duas mandaram -- com 60 s de intervalo.
+//
+// A trava do motor (repeticao.ts) nao viu nada, e estava certa: ela compara
+// com o historico, e no historico a primeira ainda nao existia. Nenhuma das
+// duas execucoes PODIA saber da outra.
+//
+// Quem sabe e o banco: bot_plantao_posso_dizer() grava e devolve false para
+// quem chegou depois. O insert e atomico, entao das duas exatamente uma
+// ganha -- nao importa a ordem nem a diferenca de milissegundos.
+//
+// ⚠️ FALHA ABERTA, DE PROPOSITO. Resposta estranha, vazia ou fora do ar: a
+// mensagem SAI. Lead sem resposta custa mais caro do que frase repetida.
+const originais = $('Separar mensagens').all();
+const respostas = $input.all();
+const saida = [];
+const cortadas = [];
+for (let i = 0; i < originais.length; i++) {
+  const r = respostas[i] && respostas[i].json;
+  // PostgREST devolve o booleano cru; o n8n as vezes embrulha em {data:...}.
+  const resposta = (r && typeof r === 'object' && 'data' in r) ? r.data : r;
+  if (resposta === false || resposta === 'false') {
+    cortadas.push(String(originais[i].json.texto || '').slice(0, 40));
+    continue;
+  }
+  saida.push(originais[i]);
+}
+if (cortadas.length) console.log('trava de ultima hora cortou:', cortadas);
+return saida;`;
+
 const ESCOLHER_LEAD = `// Um item por lead da fila. Vem de crm.bot_plantao_leads_novos().
 //
 // ⚠️ ESTE era o nó que comia os leads. O nó HTTP entrega UM ITEM POR
@@ -638,6 +671,52 @@ const CRED_EVOLUTION = {
   credenciais: { httpHeaderAuth: { id: "ht0rPUxWazaeso4V", name: "Evolution - Bot de Plantao" } },
 };
 
+/**
+ * A trava de ultima hora, entre separar as mensagens e a fila de envio.
+ *
+ * Vai AQUI, e nao depois da espera, de proposito: assim ela roda poucos
+ * milissegundos depois da decisao. A janela em que duas decisoes podem se
+ * atropelar deixa de ser os 1-2 minutos do atraso humano e passa a ser o
+ * tempo de uma chamada HTTP.
+ *
+ * Nao mexe no laco nem no no de envio: o filtro devolve MENOS itens, e o
+ * resto do fluxo continua igual.
+ */
+function travaDeUltimaHora(nos, liga, x) {
+  nos.push(
+    http(
+      "Posso dizer?",
+      {
+        __cred: CRED_SUPABASE,
+        method: "POST",
+        url: `${SUPA}/rest/v1/rpc/bot_plantao_posso_dizer`,
+        sendHeaders: true,
+        headerParameters: {
+          parameters: [
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Profile", value: "crm" },
+          ],
+        },
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody:
+          "={{ JSON.stringify({ p_telefone: $json.telefone, p_texto: $json.texto }) }}",
+        // Mesmo cuidado do "Buscar estado": formato cravado em json, senao o
+        // n8n entrega o corpo cru dentro de { data: "..." }. E neverError
+        // para que banco fora do ar NAO cale o bot.
+        options: {
+          response: { response: { neverError: true, responseFormat: "json" } },
+        },
+      },
+      [x, 60],
+    ),
+  );
+  nos.push(code("So o que e novo", SO_O_QUE_E_NOVO, [x, 340]));
+  liga("Separar mensagens", "Posso dizer?");
+  liga("Posso dizer?", "So o que e novo");
+  liga("So o que e novo", "Uma mensagem por vez");
+}
+
 function montar(comIA) {
   seq = 0;
   const nos = [];
@@ -777,7 +856,7 @@ function montar(comIA) {
   );
 
   liga("Vai enviar?", "Separar mensagens", 0);
-  liga("Separar mensagens", "Uma mensagem por vez");
+  travaDeUltimaHora(nos, liga, 2090);
   liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
   liga("Esperar a vez", "Enviar pelo Chatwoot");
   liga("Enviar pelo Chatwoot", "Uma mensagem por vez"); // volta para a próxima
@@ -981,7 +1060,7 @@ function montarOutbound() {
   liga("Escolher lead", "Decidir outbound");
   liga("Decidir outbound", "Vai enviar?");
   liga("Vai enviar?", "Separar mensagens", 0);
-  liga("Separar mensagens", "Uma mensagem por vez");
+  travaDeUltimaHora(nos, liga, 1210);
   liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
   liga("Esperar a vez", "Enviar pela Evolution");
   liga("Enviar pela Evolution", "Uma mensagem por vez"); // volta para a próxima
@@ -1116,7 +1195,7 @@ function montarFollowUpManha() {
   liga("Escolher pendente", "Decidir bom dia");
   liga("Decidir bom dia", "Vai enviar?");
   liga("Vai enviar?", "Separar mensagens", 0);
-  liga("Separar mensagens", "Uma mensagem por vez");
+  travaDeUltimaHora(nos, liga, 1210);
   liga("Uma mensagem por vez", "Esperar a vez", 1); // saída "loop"
   liga("Esperar a vez", "Enviar pela Evolution");
   liga("Enviar pela Evolution", "Uma mensagem por vez"); // volta para a próxima

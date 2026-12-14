@@ -190,10 +190,15 @@ function rodarCodeNode(jsCode, { json, itens, porNo = {}, env = {}, agora }) {
         item: entrada[0],
       };
     })(),
-    $: (nome) => ({
-      first: () => ({ json: porNo[nome] ?? {} }),
-      all: () => [{ json: porNo[nome] ?? {} }],
-    }),
+    // Um no pode pedir a RODADA INTEIRA de outro no ($('X').all()), e nao
+    // so a primeira linha: e o que a trava de ultima hora faz para casar
+    // cada resposta do banco com a sua mensagem. Entao porNo aceita tanto
+    // um json solto (vira um item) quanto uma lista de itens pronta.
+    $: (nome) => {
+      const v = porNo[nome];
+      const lista = Array.isArray(v) ? v : [{ json: v ?? {} }];
+      return { first: () => lista[0], all: () => lista, item: lista[0] };
+    },
   });
   return vm.runInContext(`(function(){\n${jsCode}\n})()`, ctx, { timeout: 5000 });
 }
@@ -530,6 +535,76 @@ for (const arquivo of ARQUIVOS) {
       );
     } catch (e) {
       erro(`"Separar mensagens" estourou com 2 leads: ${e.message}`);
+    }
+  }
+
+  /* ---------------------------------------------------------------- *
+   * A TRAVA DE ULTIMA HORA (13/12/2026)
+   *
+   * Duas decisoes simultaneas mandaram a MESMA despedida com 60 s de
+   * intervalo. Nenhum teste do motor pega isso: cada execucao estava certa
+   * sozinha. Quem desempata e o banco, e o que se confere aqui e que o
+   * fluxo REALMENTE pergunta antes de falar -- e que, se o banco nao
+   * responder, ele fala assim mesmo.
+   * ---------------------------------------------------------------- */
+  const perguntaAntes = (wf.nodes || []).find((n) => n.name === "Posso dizer?");
+  const saiDeSeparar = (((wf.connections || {})["Separar mensagens"] || {}).main || [])
+    .flat().map((x) => x.node);
+  (perguntaAntes ? ok : erro)("existe o no \"Posso dizer?\" (trava de ultima hora)");
+  (saiDeSeparar.includes("Posso dizer?") ? ok : erro)(
+    `  "Separar mensagens" passa pela trava antes da fila (vai para: ${saiDeSeparar.join(", ") || "ninguem"})`,
+  );
+  if (perguntaAntes) {
+    const url = String((perguntaAntes.parameters || {}).url || "");
+    (url.includes("rpc/bot_plantao_posso_dizer") ? ok : erro)(
+      "  pergunta para crm.bot_plantao_posso_dizer()",
+    );
+    const resp = (((perguntaAntes.parameters || {}).options || {}).response || {}).response || {};
+    (resp.neverError === true ? ok : erro)(
+      "  banco fora do ar NAO cala o bot (neverError)",
+    );
+    (resp.responseFormat === "json" ? ok : erro)(
+      "  formato cravado em json (senao vem { data: \"...\" } e a trava nao le)",
+    );
+  }
+
+  const filtro = codeNodes.find((n) => n.name === "So o que e novo");
+  if (!filtro) {
+    erro("falta o no \"So o que e novo\" (quem corta a frase repetida)");
+  } else {
+    const tres = ["primeira", "repetida", "terceira"].map((t) => ({
+      json: { texto: t + String.fromCharCode(8203), telefone: "5553999000001" },
+    }));
+    const rodar = (respostas) =>
+      rodarCodeNode(filtro.parameters.jsCode, {
+        itens: respostas,
+        porNo: { "Separar mensagens": tres },
+      });
+    try {
+      // o banco disse: pode, JA FOI DITA, pode
+      const sai = rodar([{ json: true }, { json: false }, { json: true }]);
+      (sai.length === 2 ? ok : erro)(`"So o que e novo": 3 mensagens, 1 repetida -> ${sai.length} saem`);
+      const textos = sai.map((i) => String(i.json.texto).replace(/\u200b/g, ""));
+      (textos.join(",") === "primeira,terceira" ? ok : erro)(
+        `  corta a CERTA, nao a vizinha (sairam: ${textos.join(", ")})`,
+      );
+      // o n8n as vezes embrulha a resposta
+      const emb = rodar([{ json: { data: false } }, { json: { data: true } }, { json: { data: true } }]);
+      (emb.length === 2 ? ok : erro)(`  entende a resposta embrulhada em {data:...} -> ${emb.length} saem`);
+      // ⚠️ o teste que importa: banco mudo nao pode calar o bot
+      const mudo = rodar([{ json: null }, { json: undefined }, {}]);
+      (mudo.length === 3 ? ok : erro)(
+        `  banco mudo: as 3 mensagens SAEM (falha aberta) -> ${mudo.length}`,
+      );
+      const vazio = rodarCodeNode(filtro.parameters.jsCode, {
+        itens: [],
+        porNo: { "Separar mensagens": tres },
+      });
+      (vazio.length === 3 ? ok : erro)(
+        `  banco nao respondeu nada: as 3 SAEM -> ${vazio.length}`,
+      );
+    } catch (e) {
+      erro(`"So o que e novo" estourou: ${e.message}`);
     }
   }
 

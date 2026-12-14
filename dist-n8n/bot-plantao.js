@@ -3,7 +3,7 @@
  *
  * Fonte: src/lib/botPlantao/  (TypeScript, com testes no vitest)
  * Gerado por: node scripts/build-n8n-bot.mjs
- * Gerado em: 11/12/2026, 11:36:08 (BRT)
+ * Gerado em: 14/12/2026, 08:30:06 (BRT)
  *
  * Como usar no n8n: cole este bloco no TOPO de um Code node que JÁ EXISTE.
  * Não criar nó novo (ver incidente 01/09/2026 no bot do financeiro).
@@ -739,7 +739,18 @@
     /\bcomo\s+estas?\b/i,
     /\bque\s+tal\b/i,
     /\bme\s+interesa\b/i,
-    /\bpor\s+favor\b/i,
+    // ⛔ "por favor" ESTEVE AQUI e custou uma conversa inteira (13/12/2026).
+    //
+    // Uma lead da região pediu o mapa assim: "...dos terrenos por favor?".
+    // Nada ali tem marca portuguesa: sem til, sem ç, sem "você", sem "não".
+    // Então bastou o "por favor" para a conta dar ESPANHOL -- e, como
+    // `conversaEmEspanhol` olha o histórico inteiro, a conversa ficou em
+    // espanhol até o fim: ela seguiu escrevendo em português e recebendo
+    // "¿conoces la zona?" no nome do consultor.
+    //
+    // "Por favor" é exatamente a mesma coisa nas duas línguas. A regra no topo
+    // deste arquivo já dizia "nada que as duas línguas dividam" -- esta linha
+    // era a única que desobedecia. NÃO RECOLOCAR.
     /\bmanana\b/i,
     /\bentrega\s+inicial\b/i,
     /\bvoy\b/i,
