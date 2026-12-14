@@ -153,6 +153,74 @@ duas línguas.
 
 ---
 
+## 🇪🇸 "por favor" fez o bot falar espanhol com brasileiro (13/12/2026)
+
+Uma lead escreveu a conversa inteira em português e começou a receber as
+frases fixas **em espanhol**, no nome do consultor.
+
+A causa foi **uma linha** em `idioma.ts`:
+
+```js
+/\bpor\s+favor\b/i,   // ← estava na lista de SINAIS DE ESPANHOL
+```
+
+Ela mandou um pedido educado terminado em "por favor". Nada naquela frase
+tinha marca portuguesa: **sem til, sem ç, sem "você", sem "não"**. Então
+bastou o "por favor" para a conta dar espanhol — e, como `conversaEmEspanhol`
+olha o **histórico inteiro**, a conversa ficou em espanhol até o fim, mesmo
+ela seguindo em português.
+
+"Por favor" é a mesma coisa nas duas línguas. O próprio topo do arquivo já
+mandava não botar *"nada que as duas línguas dividam"* — era a única linha
+que desobedecia. De 33 frases comuns testadas, **6 caíam nessa armadilha**,
+todas com "por favor".
+
+---
+
+## ⏱️ A mesma frase duas vezes, com 60 segundos de intervalo (13/12/2026)
+
+```
+14:59:35  "Te respondo todo bien mañana, ¿te parece?"
+15:00:35  "Te respondo todo bien mañana, ¿te parece?"
+```
+
+**Isto não é o defeito de repetição de 11/12**, e `repeticao.ts` não tinha
+como pegar.
+
+A lead mandou duas mensagens com 12 segundos de diferença. Cada uma virou
+uma decisão. As duas leram o mesmo estado ("já enviei 6 mensagens"), as duas
+escolheram a despedida — **e as duas estavam certas**, porque a mensagem da
+outra ainda não tinha saído: o atraso humano é de 1 a 2 minutos
+(`atraso_seg` 71 e 118 no log).
+
+> A decisão é tomada num instante e a mensagem sai **um a dois minutos
+> depois**. Nessa janela, outra decisão lê um estado que já envelheceu.
+
+Nenhuma das duas execuções podia saber da outra. Quem sabe é o banco:
+
+```sql
+crm.bot_plantao_posso_dizer(telefone, texto)
+```
+
+Grava e devolve `false` para quem chegou depois. O `insert` com chave
+primária é **atômico**: das duas, exatamente uma ganha — não importa a ordem
+nem a diferença de milissegundos.
+
+No fluxo são dois nós, **"Posso dizer?"** e **"Só o que é novo"**, entre
+`Separar mensagens` e a fila de envio. Ficam **antes da espera** de propósito:
+assim rodam milissegundos depois da decisão, e a janela de atropelamento
+deixa de ser os dois minutos do atraso.
+
+⚠️ **Falha aberta, de propósito.** Banco mudo, resposta estranha ou fora do
+ar → a mensagem **sai**. Lead sem resposta custa mais caro do que lead que
+recebeu frase repetida. Há teste para cada um desses casos.
+
+🚧 **Ainda aberto:** na mesma conversa o bot **abriu duas vezes**, com 27
+segundos de diferença, por dois caminhos, com textos diferentes. A trava nova
+não pega, porque ela só corta texto **igual**.
+
+---
+
 ## 👁️ A IA enxergava UMA linha da conversa (11/12/2026)
 
 ✅ Elen, lendo a primeira conversa de verdade: *"não gostei da forma que
