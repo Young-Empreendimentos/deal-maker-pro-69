@@ -17,6 +17,9 @@ import {
 import { AtendimentoDealPanel } from "@/components/crm/AtendimentoDealPanel";
 
 const POLL_MS = 15000;
+// Carrega TODAS as abertas no load inicial (o proxy pagina até 12 e PARA sozinho quando acabam,
+// então com poucas conversas são 1-2 chamadas). Assim o filtro por atendente não fica vazio.
+const PAGINAS_FULL = 12;
 
 // Emojis mais usados no atendimento. Seletor leve, sem dependência externa.
 const EMOJIS = [
@@ -186,9 +189,9 @@ export default function Atendimento() {
       // só as recentes de forma global (leve) e MESCLA: atualiza/insere sem derrubar as antigas já
       // carregadas. A exibição é ordenada por atividade (ver "filtered"), então a ordem não quebra.
       if (silent) {
-        // Mantém atualizadas TODAS as páginas já carregadas (não só a 1ª) — senão o "Carregar mais"
-        // seria desfeito pelo poll. Mescla sem derrubar as antigas.
-        const r = await chatwoot.listConversations(statusTab, "all", Math.max(2, paginasRef.current));
+        // Poll LEVE: busca só as 2 páginas mais recentes e MESCLA (porId preserva as antigas já
+        // carregadas). Conversa com mensagem nova sobe pro topo → entra nessas 2 páginas e atualiza.
+        const r = await chatwoot.listConversations(statusTab, "all", 2);
         if (seq === loadSeq.current) {
           const recentes = r.data?.payload ?? [];
           setConvs((prev) => {
@@ -214,9 +217,14 @@ export default function Atendimento() {
           }
         })
         .catch(() => { /* ignora: o load completo resolve */ });
-      const r = await chatwoot.listConversations(statusTab, "all", statusTab === "open" ? paginasRef.current : undefined);
+      const r = await chatwoot.listConversations(statusTab, "all", statusTab === "open" ? PAGINAS_FULL : undefined);
       fullChegou = true;
-      if (seq === loadSeq.current) { setConvs(r.data?.payload ?? []); setErro(null); setTemMais(!!r.has_more); }
+      if (seq === loadSeq.current) {
+        setConvs(r.data?.payload ?? []);
+        setErro(null);
+        setTemMais(!!r.has_more);
+        if (statusTab === "open") paginasRef.current = PAGINAS_FULL; // "Carregar mais" continua a partir daqui
+      }
     } catch (e) {
       if (seq === loadSeq.current) setErro((e as Error).message);
     } finally {
