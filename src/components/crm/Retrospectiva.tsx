@@ -157,7 +157,7 @@ export function Retrospectiva() {
           <iframe
             title="Retrospectiva 2026"
             src="/retrospectiva.html"
-            allow="autoplay"
+            allow="autoplay; web-share"
             className="h-full w-full border-0"
             onLoad={() => {
               enviarDados();
