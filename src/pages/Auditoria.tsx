@@ -65,7 +65,7 @@ export default function Auditoria() {
   const [comissaoMap, setComissaoMap] = useState<Record<string, ConsComissao>>({});
   const [imobiliarias, setImobiliarias] = useState<Imob[]>([]);
   const [avisos, setAvisos] = useState<Aviso[]>([]);
-  const [bonusGestora, setBonusGestora] = useState<BonusGestora | null>(null);
+  const [bonusGestoras, setBonusGestoras] = useState<Record<string, BonusGestora>>({});
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -94,7 +94,9 @@ export default function Auditoria() {
       ((cd.consultores as ConsComissao[]) ?? []).forEach((c) => { cmap[c.responsavel_id] = c; });
       setComissaoMap(cmap);
       setImobiliarias((cd.imobiliarias as Imob[]) ?? []);
-      setBonusGestora((cd.bonus_gestora as BonusGestora) ?? null);
+      const bgmap: Record<string, BonusGestora> = {};
+      ((cd.bonus_gestoras as BonusGestora[]) ?? []).forEach((b) => { if (b?.responsavel_id) bgmap[b.responsavel_id] = b; });
+      setBonusGestoras(bgmap);
       setAvisos((av.data as Aviso[]) ?? []);
       setLoading(false);
     });
@@ -185,7 +187,7 @@ export default function Auditoria() {
                   const totOut = semanas.reduce((a, w) => a + w.outbound, 0);
                   const sla = slaMap[cons.id];
                   const com = comissaoMap[cons.id];
-                  const bg = bonusGestora && com && com.responsavel_id === bonusGestora.responsavel_id ? bonusGestora : null;
+                  const bg = com ? (bonusGestoras[com.responsavel_id] ?? null) : null;
                   const pct = sla && sla.sla_total ? Math.round((sla.sla_conforme / sla.sla_total) * 100) : null;
                   const slaCls = pct === null ? "" : pct >= 90
                     ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
@@ -254,7 +256,13 @@ export default function Auditoria() {
                                 )}
                               </div>
                               {bg && (
-                                <p className="mt-1 text-[11px] text-muted-foreground">gestora · externas {fmtBRL(bg.fat_externo)} + time {fmtBRL(bg.fat_time)} (Murilo + Joana)</p>
+                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                  externas {fmtBRL(bg.fat_externo)} + time {fmtBRL(bg.fat_time)}
+                                  {(() => {
+                                    const nomes = (bg.membros ?? []).filter((m) => m.faturamento > 0).map((m) => m.nome.split(/\s+/)[0]);
+                                    return nomes.length ? ` (${nomes.join(" + ")})` : "";
+                                  })()}
+                                </p>
                               )}
                             </div>
                           )}
